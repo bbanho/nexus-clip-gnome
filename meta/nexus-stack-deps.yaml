@@ -1,0 +1,63 @@
+# NEXUS Stack — Declaração de dependências cruzadas entre repositórios nexus*.
+#
+# Cada entrada declara um repositório da stack (nome da pasta começa com
+# "nexus", com ou sem hífen, ex.: nexus-dev, nexus-gateway, nexus-meta) e suas
+# dependências cruzadas, com a revisão esperada de cada uma.
+#
+# O hook informa, antes de cada commit, quando o repositório atual depende de
+# outro repo nexus* que está atrasado (não contém a revisão esperada),
+# sinalizando que as mudanças precisam ser adaptadas e realinhadas antes da
+# integração.
+#
+# Checkout locais ausentes ou URIs remotas são ignorados com aviso (não
+# bloqueiam o commit por padrão). Defina NEXUS_STACK_DEPS_BLOCK=1 para rejeitar.
+# Repositórios marcados como "consulta" são apenas referência (backups/estudos)
+# e não integram o fluxo ativo de dependências.
+stack:
+  - id: nexus-dev
+    uri: /var/home/bruno/_dev/repo/nexus-dev
+    notes: stack inteira (engine Rust, MCP, observer, docs canônicos). Caminho canônico do clone de dev.
+    depends_on: []
+
+  - id: nexus-gateway
+    uri: /var/home/bruno/_dev/repo/nexus-gateway
+    notes: gateway OpenAI/Gemini/Interactions/Antigravity.
+    depends_on:
+      - repo: nexus-dev
+        uri: /var/home/bruno/_dev/repo/nexus-dev
+        revision: main
+        notes: engine/MCP/observer compartilhados.
+
+  - id: nexus-meta
+    uri: /var/home/bruno/_dev/repo/nexus-meta
+    notes: camada de síntese e checkpoint do ecossistema NEXUS.
+    depends_on:
+      - repo: nexus-gateway
+        uri: /var/home/bruno/_dev/repo/nexus-gateway
+        revision: main
+        notes: gateway serve tráfego; mudanças de contrato exigem realinhamento.
+
+  - id: nexus
+    uri: /var/home/bruno/_dev/repo/nexus
+    notes: coordinator Rust, engine, MCP, query pipeline.
+    depends_on: []
+
+  - id: nexus-clip-gnome
+    uri: /var/home/bruno/_dev/repo/nexus-clip-gnome
+    notes: clipboard/OTD no GNOME.
+    depends_on: []
+
+  - id: nexus-canvas
+    uri: /var/home/bruno/_dev/repo/nexus-canvas
+    notes: UI/canvas. Checkout não presente localmente — consulta apenas.
+    depends_on: []
+
+  - id: nexus-rotate
+    uri: /var/home/bruno/_dev/repo/nexus-rotate
+    notes: rotação/keepalive de modelos. Checkout não presente localmente — consulta apenas.
+    depends_on: []
+
+  - id: nexus-fronteiras
+    uri: /var/home/bruno/_dev/repo/nexus-fronteiras
+    notes: standalone congelado; não push/commit/remote. Consulta apenas.
+    depends_on: []
