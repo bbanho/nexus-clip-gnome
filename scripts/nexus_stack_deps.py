@@ -1,19 +1,15 @@
 #!/usr/bin/env python3
-"""Aviso de dependências cruzadas da stack NEXUS antes de cada commit.
+"""Hook implacável de dependências cruzadas da stack NEXUS.
 
-Quando o repositório atual declara dependência de outro repositório nexus*
-que está atrasado (não contém a revisão esperada), o hook informa que as
-mudanças precisam ser adaptadas e realinhadas antes da integração.
+Antes de cada commit, verifica se o repositório atual depende de outro repo
+`nexus*` (stack inteira, nome da pasta começa com "nexus", com ou sem hífen)
+que está atrasado — não contém a revisão esperada no HEAD local. Se houver
+atraso, o commit é rejeitado (saída 1).
 
-Comportamento:
-- AVISADOR por padrão: imprime avisos e sai com 0 (não bloqueia o commit).
-- Defina NEXUS_STACK_DEPS_BLOCK=1 para rejeitar o commit quando houver atraso.
+Modo --report: imprime o impacto sem bloquear (para o agente mapear a
+repercussão nos outros repos antes de decidir).
 
-Hook (instale em .githooks/pre-commit de cada repo nexus*):
-  NEXUS_STACK_DEPS_BLOCK=1 python3 scripts/nexus_stack_deps.py --check
-
-Configuração: meta/nexus-stack-deps.yaml (lista de repos da stack e suas
-dependências cruzadas, com a revisão esperada de cada dependência).
+Configuração: meta/nexus-stack-deps.yaml
 """
 from __future__ import annotations
 
@@ -22,17 +18,14 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from typing import Optional
 
 try:
     import yaml  # type: ignore
-except ImportError:  # pragma: no cover - ambiente sem PyYAML
+except ImportError:  # pragma: no cover
     yaml = None
 
-ENV_BLOCK = "NEXUS_STACK_DEPS_BLOCK"
 
-
-def _run(repo: Path, *args: str) -> Optional[str]:
+def _run(repo: Path, *args: str) -> str | None:
     try:
         result = subprocess.run(
             ["git", "-C", str(repo), *args],
@@ -46,18 +39,7 @@ def _run(repo: Path, *args: str) -> Optional[str]:
     return out or None
 
 
-def _rc(repo: Path, *args: str) -> Optional[int]:
-    try:
-        result = subprocess.run(
-            ["git", "-C", str(repo), *args],
-            capture_output=True, text=True, check=False,
-        )
-    except (OSError, FileNotFoundError):
-        return None
-    return result.returncode
-
-
-def head(repo: Path) -> Optional[str]:
+def head(repo: Path) -> str | None:
     return _run(repo, "rev-parse", "HEAD")
 
 
@@ -66,22 +48,22 @@ def is_git_repo(repo: Path) -> bool:
 
 
 def rev_exists(repo: Path, revision: str) -> bool:
-    # cat-file -e retorna 0 somente se o objeto/revisão realmente existe.
-    return _rc(repo, "cat-file", "-e", revision) == 0
+    return subprocess.run(
+        ["git", "-C", str(repo), "cat-file", "-e", revision],
+        capture_output=True, check=False,
+    ).returncode == 0
 
 
 def is_ancestor(repo: Path, ancestor: str, descendant: str) -> bool:
-    """True se `ancestor` está contido em `descendant`."""
-    result = subprocess.run(
+    return subprocess.run(
         ["git", "-C", str(repo), "merge-base", "--is-ancestor", ancestor, descendant],
         capture_output=True, check=False,
-    )
-    return result.returncode == 0
+    ).returncode == 0
 
 
 def load_manifest(path: Path) -> dict:
     if yaml is None:
-        raise RuntimeError("PyYAML não está instalado (pip install pyyaml)")
+        raise RuntimeError("PyYAML não instalado (pip install pyyaml)")
     if not path.is_file():
         return {"stack": []}
     data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
@@ -90,13 +72,14 @@ def load_manifest(path: Path) -> dict:
     return data
 
 
-def repo_identity(cwd: Path) -> dict[str, Optional[str]]:
-    toplevel = _run(cwd, "rev-parse", "--show-toplevel")
-    origin = _run(cwd, "remote", "get-url", "origin")
-    return {"toplevel": toplevel, "origin": origin}
+def repo_identity(cwd: Path) -> dict[str, str | None]:
+    return {
+        "toplevel": _run(cwd, "rev-parse", "--show-toplevel"),
+        "origin": _run(cwd, "remote", "get-url", "origin"),
+    }
 
 
-def _uri_match(uri: Optional[str], toplevel: Optional[str], origin: Optional[str]) -> bool:
+def _uri_match(uri: str | None, toplevel: str | None, origin: str | None) -> bool:
     if not uri:
         return False
     if toplevel and Path(uri).resolve() == Path(toplevel).resolve():
@@ -106,17 +89,13 @@ def _uri_match(uri: Optional[str], toplevel: Optional[str], origin: Optional[str
     return False
 
 
-def _name_match(entry_id: Optional[str], toplevel: Optional[str]) -> bool:
-    """Casamento pelo nome da pasta do repositório (ex.: nexus-dev, nexus-gateway).
-
-    O nome da pasta da stack começa sempre com "nexus" (com ou sem hífen).
-    """
+def _name_match(entry_id: str | None, toplevel: str | None) -> bool:
     if not entry_id or not toplevel:
         return False
     return Path(toplevel).name == entry_id
 
 
-def find_entry(stack: list[dict], cwd: Path) -> Optional[dict]:
+def find_entry(stack: list[dict], cwd: Path) -> dict | None:
     ident = repo_identity(cwd)
     for entry in stack:
         if not isinstance(entry, dict):
@@ -128,18 +107,12 @@ def find_entry(stack: list[dict], cwd: Path) -> Optional[dict]:
     return None
 
 
-def _is_remote_uri(uri: str) -> bool:
-    return uri.startswith(("http://", "https://", "git://", "ssh://")) or uri.startswith("git@")
-
-
 def check_dependencies(manifest_path: Path, cwd: Path) -> list[dict]:
-    """Devolve lista de avisos de dependências atrasadas (dicionários)."""
     data = load_manifest(manifest_path)
-    stack = data.get("stack", [])
-    entry = find_entry(stack, cwd)
-    warnings: list[dict] = []
+    entry = find_entry(data.get("stack", []), cwd)
+    problems: list[dict] = []
     if entry is None:
-        return warnings
+        return problems
 
     repo_id = entry.get("id", "(sem id)")
     for dep in entry.get("depends_on", []) or []:
@@ -150,83 +123,82 @@ def check_dependencies(manifest_path: Path, cwd: Path) -> list[dict]:
         revision = dep.get("revision") or dep.get("branch") or "HEAD"
 
         if not dep_uri:
-            warnings.append({
+            problems.append({
                 "repo": repo_id, "dependency": dep_repo,
                 "kind": "uri-indefinida",
                 "message": f"dependência '{dep_repo}' sem URI definida.",
             })
             continue
 
-        if _is_remote_uri(dep_uri):
-            warnings.append({
+        # URIs remotas não são verificáveis offline: relatam impacto sem bloquear.
+        if dep_uri.startswith(("http://", "https://", "git://", "ssh://")) or dep_uri.startswith("git@"):
+            problems.append({
                 "repo": repo_id, "dependency": dep_repo,
-                "kind": "remoto-nao-verificavel",
-                "message": f"dependência '{dep_repo}' ({dep_uri}) é remota; não verificável offline.",
+                "kind": "remoto",
+                "message": f"dependência '{dep_repo}' ({dep_uri}) é remota; impacto não verificável offline.",
             })
             continue
 
         dep_path = Path(dep_uri)
         if not dep_path.exists() or not is_git_repo(dep_path):
-            warnings.append({
+            problems.append({
                 "repo": repo_id, "dependency": dep_repo,
                 "kind": "checkout-ausente",
                 "message": (
-                    f"checkout local de '{dep_repo}' não encontrado em {dep_uri}; "
-                    "pulando verificação."
+                    f"checkout local de '{dep_repo}' ausente em {dep_uri}; "
+                    "impacto não verificável."
                 ),
             })
             continue
 
         if revision == "HEAD":
-            continue  # sempre atual em relação a si mesmo
+            continue
 
-        dep_head = head(dep_path)
         if not rev_exists(dep_path, revision):
-            warnings.append({
+            problems.append({
                 "repo": repo_id, "dependency": dep_repo,
                 "kind": "revisao-nao-encontrada",
-                "expected": revision, "current": dep_head,
+                "expected": revision, "current": head(dep_path),
                 "message": (
-                    f"revisão esperada '{revision}' não encontrada em '{dep_repo}' "
-                    f"(atual: {dep_head or '<indisponível>'}); repositório atrasado "
-                    "ou revisão desconhecida."
+                    f"revisão '{revision}' não existe em '{dep_repo}' "
+                    f"(atual: {head(dep_path) or '<indisponível>'})."
                 ),
             })
             continue
 
-        if dep_head is not None and not is_ancestor(dep_path, revision, dep_head):
-            warnings.append({
+        dep_head = head(dep_path)
+        if dep_head and not is_ancestor(dep_path, revision, dep_head):
+            problems.append({
                 "repo": repo_id, "dependency": dep_repo,
                 "kind": "atrasado",
                 "expected": revision, "current": dep_head,
                 "message": (
-                    f"'{dep_repo}' está atrasado: esperado {revision} mas HEAD está em "
-                    f"{dep_head[:12] if dep_head else '?'}; a revisão esperada não está "
-                    "contida no HEAD do repositório dependência."
+                    f"'{dep_repo}' atrasado: esperado {revision}, HEAD em "
+                    f"{dep_head[:12]}; {revision} não está contido no HEAD."
                 ),
             })
             continue
 
-    return warnings
+    return problems
 
 
-def format_warnings(warnings: list[dict]) -> str:
-    lines: list[str] = []
-    if not warnings:
-        return ""
-    lines.append("NEXUS-STACK-DEPS: dependências cruzadas da stack:")
-    for w in warnings:
-        lines.append(f"  - [{w['dependency']}] {w['message']}")
+def report(problems: list[dict]) -> str:
+    if not problems:
+        return "NEXUS-STACK-DEPS: sem dependências atrasadas. Liberado para commit."
+    lines = ["NEXUS-STACK-DEPS: dependências atrasadas — commit BLOQUEADO."]
+    for p in problems:
+        lines.append(f"  - [{p['dependency']}] {p['message']}")
     lines.append(
-        "NEXUS-STACK-DEPS: adapte e realinhe as mudanças antes de integrar "
-        "(repositório dependência atrasado)."
+        "NEXUS-STACK-DEPS: mapeie a repercussão nos outros repos da stack e "
+        "realinhe as dependências antes de integrar."
     )
     return "\n".join(lines)
 
 
-def main(argv: Optional[list[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", action="store_true", help="executa a verificação de dependências")
+    parser.add_argument("--check", action="store_true", help="bloqueia commit se houver dependência atrasada")
+    parser.add_argument("--report", action="store_true", help="relata impacto sem bloquear")
     parser.add_argument(
         "--manifest",
         default=os.environ.get("NEXUS_STACK_DEPS_MANIFEST", "meta/nexus-stack-deps.yaml"),
@@ -234,30 +206,22 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument(
         "--repo",
         default=os.environ.get("NEXUS_STACK_DEPS_REPO", "."),
-        help="caminho do repositório atual (padrão: diretório atual)",
     )
     args = parser.parse_args(argv)
-
-    if not args.check:
-        parser.print_help()
-        return 0
 
     manifest_path = Path(args.manifest)
     if not manifest_path.is_absolute():
         manifest_path = Path(args.repo) / manifest_path
 
     try:
-        warnings = check_dependencies(manifest_path, Path(args.repo))
-    except Exception as exc:  # falha de configuração não deve quebrar o commit
+        problems = check_dependencies(manifest_path, Path(args.repo))
+    except Exception as exc:
         print(f"NEXUS-STACK-DEPS: erro ao ler manifesto: {exc}", file=sys.stderr)
         return 2
 
-    out = format_warnings(warnings)
-    if out:
-        print(out)
+    print(report(problems))
 
-    block = os.environ.get(ENV_BLOCK, "0") == "1"
-    if block and warnings:
+    if args.check and problems:
         return 1
     return 0
 

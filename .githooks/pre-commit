@@ -1,13 +1,12 @@
 #!/usr/bin/env sh
 # Hook ISOLADO a este worktree (git config --worktree core.hooksPath .githooks).
 # Não altera .git/hooks compartilhado com outros agentes/worktrees.
-# Política: avisar sobre untracked, proteger a branch main, e informar sobre
-# dependências cruzadas da stack NEXUS quando outro repo nexus* está atrasado.
+# Política implacável: protege a branch main e BLOQUEIA todo commit quando o
+# repositório depende de outro repo nexus* atrasado (dependências cruzadas).
 
 set -e
 
 ROOT=$(git rev-parse --show-toplevel 2>/dev/null || echo "")
-
 branch=$(git symbolic-ref --quiet --short HEAD 2>/dev/null || echo "(detached)")
 
 if [ "$branch" = "main" ]; then
@@ -21,22 +20,11 @@ if [ -n "$untracked" ]; then
   printf '%s\n' "$untracked" | sed 's/^/  /'
 fi
 
-# Verificação avisador de dependências cruzadas da stack NEXUS.
-# Informa quando o commit depende de outro repo nexus* atrasado e, portanto,
-# as mudanças precisam ser adaptadas e realinhadas antes de integrar.
-# Não bloqueia por padrão; defina NEXUS_STACK_DEPS_BLOCK=1 para rejeitar.
+# Gate implacável de dependências cruzadas da stack NEXUS.
 if [ -n "$ROOT" ] && [ -f "$ROOT/scripts/nexus_stack_deps.py" ]; then
-  if python3 "$ROOT/scripts/nexus_stack_deps.py" --check \
-      --manifest meta/nexus-stack-deps.yaml --repo "$ROOT"; then
-    :
-  else
-    rc=$?
-    if [ "${NEXUS_STACK_DEPS_BLOCK:-0}" = "1" ] && [ "$rc" -eq 1 ]; then
-      echo "PRE-COMMIT: dependências cruzadas atrasadas — commit rejeitado (NEXUS_STACK_DEPS_BLOCK=1)." >&2
-      exit 1
-    fi
-  fi
+  python3 "$ROOT/scripts/nexus_stack_deps.py" --check \
+      --manifest meta/nexus-stack-deps.yaml --repo "$ROOT" || exit 1
 fi
 
-echo "PRE-COMMIT: ponto de retorno = safety/2026-11-24-pre-integracao"
+echo "PRE-COMMIT: liberado (sem dependências cruzadas atrasadas)."
 exit 0

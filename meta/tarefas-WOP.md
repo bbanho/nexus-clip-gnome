@@ -1,14 +1,13 @@
 # Tarefas pendentes — nexus-clip-gnome (flag secundária: WOP)
 
-Este arquivo lista as tarefas por fazer no repositório nexus-clip-gnome da stack
-NEXUS. Cada item marcado como WOP deve ser concluído antes da integração.
+Hook implacável de dependências cruzadas da stack NEXUS instalado.
+Antes de cada commit, o repo verifica se depende de outro repo nexus*
+atrasado; se houver atraso, o commit é BLOQUEADO.
 
 ## Pendências (flag WOP)
 
-- [ ] Instalar hook pre-commit (`.githooks/pre-commit`)
-- [ ] Instalar `scripts/nexus_stack_deps.py`
-- [ ] Declarar dependências cruzadas em `meta/nexus-stack-deps.yaml`
-- [ ] Verificar checkouts locais das dependências (`nexus-dev`, etc.)
+- [ ] Verificar checkouts locais das dependências (nexus-dev, etc.)
+- [ ] Mapear repercussão das mudanças nos outros repos (use --report)
 - [ ] Realinhar dependências atrasadas antes de integrar
 - [ ] Executar suíte de testes antes de push
 - [ ] Revisar branches e remotos antes de promover para main
@@ -17,8 +16,6 @@ NEXUS. Cada item marcado como WOP deve ser concluído antes da integração.
 
 git config core.hooksPath .githooks
 chmod +x .githooks/pre-commit scripts/nexus_stack_deps.py
-
-O hook é isolado ao worktree (não altera `.git/hooks` compartilhado).
 
 ---
 Flag secundária: WOP
