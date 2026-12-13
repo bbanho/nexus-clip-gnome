@@ -22,7 +22,7 @@ not by good intentions:
 | ID | Rule | Checked by | Rationale |
 |----|------|-----------|-----------|
 | B-01 | Inference and import paths never write the system clipboard | `node --test tests/shell-boundary.test.js`, `ast-grep scan` | Prevents clipboard clobbering and feedback loops on Wayland. |
-| B-02 | Only `copy-top`, `mirror-import` (opt-in) and the HUD `Enter`/`Copiar` export to the system clipboard | `node --test tests/shell-boundary.test.js`, `ast-grep scan` | Every export must be a user-visible, explicit action. |
+| B-02 | Only `copy-top`, `mirror-import` (opt-in), `tape-deposit`, `tape-tuple` and the HUD `Enter`/`Copiar` export to the system clipboard | `node --test tests/shell-boundary.test.js`, `ast-grep scan` | Every export must be a user-visible, explicit action. |
 | B-03 | Nothing but UUIDs, hashes and numeric counters crosses the KV/harness boundary | `node --test tests/provenance.test.js`, `ast-grep scan` | `proibido_vibe_origem->destino`: prompts and content payloads must not leak into the main harness. |
 | B-04 | Audited import requires the single magic number `NEXUS-TEXT-1\n`; binary/executable markers are rejected | `node --test tests/text-gate.test.js` | Text-only intake with no auto-executable leaks. |
 | B-05 | CoW is ephemeral until an explicit action persists it; source items are never mutated | `node --test tests/store-core.test.js`, `tests/shell-boundary.test.js` | Capture is a copy; import/provenance capture is the opt-in. |

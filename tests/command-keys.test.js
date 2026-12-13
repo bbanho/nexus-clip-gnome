@@ -20,7 +20,7 @@ test('command leader is a single Super chord with a real key', () => {
 test('command keys cover every action with a unique mnemonic', () => {
     assert.deepEqual(
         COMMAND_KEYS.map(item => item.key),
-        ['c', 'v', 'x', 'q', 'n', 'd', 'z', 'h', 'a', 'm', 's', 'u']
+        ['c', 'v', 'x', 'q', 'n', 'd', 'z', 'h', 'a', 'm', 's', 'u', 'b', 'f']
     );
     assert.equal(new Set(COMMAND_KEYS.map(item => item.mode)).size, COMMAND_KEYS.length);
     assert.equal(new Set(COMMAND_KEYS.map(item => item.key)).size, COMMAND_KEYS.length);

@@ -24,3 +24,4 @@ normative copy used by `make check`; that directory is the reasoning trail.
 | [0013](0013-audited-text-and-safe-provenance.md) | Audited text intake, explicit mirroring, and leak-free provenance | Accepted |
 | [0014](0014-motor-memory-c-v-x.md) | Motor-memory mnemonics: C collects, V writes, X moves | Accepted |
 | [0015](0015-queue-by-nature-session-cache.md) | Queue by nature (opt-out) and session cache | Accepted |
+| [0016](0016-zipper-tape-rpn-super-cv.md) | Zipper tape, symmetrical Super+C/V/Ctrl+C, and RPN combine-back | Accepted |

@@ -9,6 +9,7 @@ import {
     createStatusChip,
     closeAllOverlays,
     getQueueBadge,
+    showCombinePicker,
     showCommandBar,
     showStackView,
 } from './hud.js';
@@ -31,6 +32,19 @@ import {
 import { buildMessages } from './v1core.js';
 import { chat, stream } from './v1client.js';
 import * as store from './store.js';
+import {
+    appendSlot,
+    combineWithNeighbor,
+    consumeCursor,
+    flipDir,
+    markSlotError,
+    markSlotRunning,
+    setSlotResult,
+    unfold,
+    visibleWindow,
+} from './tape-core.js';
+import { RPN_OPS, composeOpPayload } from './rpn-ops.js';
+import { createChordDetector } from './chord.js';
 
 function preview(text, length = 64) {
     const flat = String(text ?? '').replace(/\s+/g, ' ').trim();
@@ -116,12 +130,22 @@ export function createActions({ settings }) {
         // without changing the call sites.
         token: Math.random().toString(36).slice(2),
     });
-    const INFERENCE_MODES = new Set(['push-process', 'process', 'run-next', 'drain']);
+    const INFERENCE_MODES = new Set(['tape-collect', 'push-process', 'process', 'run-next', 'drain']);
+    const chord = createChordDetector({ windowMs: 320 });
+    let combinePicker = null;
 
     // The FIFO is a first-class, always-visible object: the badge appears as
     // soon as work is queued and updates after every state change, so a
     // backlog of 15 steps is felt instead of discovered by accident.
     function syncQueueBadge({ running = false } = {}) {
+        if (shortcut.mode === 'tape-collect' && chord.tap('tape-collect').kind === 'double') {
+            const tape = store.loadTape();
+            if (tape.cursor && tape.left.length > 0) {
+                doTapeCombine();
+                return;
+            }
+        }
+
         const ui = readUiConfig(settings);
         if (!ui.queueBadge) {
             queueBadge?.close();
@@ -155,6 +179,14 @@ export function createActions({ settings }) {
         if (destroyed)
             return;
         lastStatus = message;
+        if (shortcut.mode === 'tape-collect' && chord.tap('tape-collect').kind === 'double') {
+            const tape = store.loadTape();
+            if (tape.cursor && tape.left.length > 0) {
+                doTapeCombine();
+                return;
+            }
+        }
+
         const ui = readUiConfig(settings);
         if (ui.statusChip)
             createStatusChip({ text: message, seconds: ui.statusSeconds });
@@ -176,6 +208,14 @@ export function createActions({ settings }) {
     }
 
     function hudData() {
+        if (shortcut.mode === 'tape-collect' && chord.tap('tape-collect').kind === 'double') {
+            const tape = store.loadTape();
+            if (tape.cursor && tape.left.length > 0) {
+                doTapeCombine();
+                return;
+            }
+        }
+
         const ui = readUiConfig(settings);
         return {
             stack: store.loadStack(),
@@ -684,8 +724,192 @@ export function createActions({ settings }) {
         );
     }
 
+    async function doTapeCollect(shortcut) {
+        const text = await readClipboard();
+        if (!text.trim()) {
+            fail('Clipboard vazio');
+            return;
+        }
+
+        const { tape: nextTape, slot } = appendSlot(store.loadTape(), text, {
+            prompt: shortcut.prompt,
+        });
+        if (!slot) {
+            fail('Clipboard vazio');
+            return;
+        }
+        store.saveTape(null, nextTape);
+        const stack = store.push(store.loadStack(), text);
+        store.saveStack(null, stack);
+
+        const resolved = resolvePrompt(shortcut);
+        if (resolved.error) {
+            const readyTape = setSlotResult(nextTape, slot.id, text);
+            store.saveTape(null, readyTape);
+            const win = visibleWindow(readyTape).text;
+            success('Fita · coletado (sem prompt)', win || preview(text));
+            return;
+        }
+
+        store.saveTape(null, markSlotRunning(store.loadTape(), slot.id));
+        syncQueueBadge({ running: true });
+        report('info', visibleWindow(store.loadTape()).text || 'Enriquecendo…');
+
+        try {
+            const { answer, cached } = await callModel({
+                prompt: resolved.prompt,
+                input: text,
+            });
+            const updated = setSlotResult(store.loadTape(), slot.id, answer, {
+                prompt: resolved.prompt,
+            });
+            store.saveTape(null, updated);
+            const res = store.pushResult(store.loadStack(), answer, {
+                parentId: stack.items[0]?.id ?? null,
+                prompt: resolved.prompt,
+            });
+            store.saveStack(null, res.state);
+            consumeQueueIfNeeded(resolved);
+            recordStep({
+                mode: 'tape-collect',
+                prompt: resolved.prompt,
+                input: text,
+                output: answer,
+                cached,
+                nodeId: res.node?.id ?? null,
+            });
+            success(
+                cached ? 'Fita · pronto (cache)' : 'Fita · pronto',
+                visibleWindow(updated).text || preview(answer)
+            );
+        } catch (error) {
+            store.saveTape(null, markSlotError(store.loadTape(), slot.id, friendlyError(error)));
+            throw error;
+        }
+    }
+
+    function doTapeDeposit() {
+        const tape = store.loadTape();
+        let res = consumeCursor(tape, { mode: 'enriched' });
+        if (!res.slot) {
+            fail('Fita vazia');
+            return;
+        }
+        let label = 'Fita · depositado';
+        if (!res.ready) {
+            if (res.slot.status !== 'error') {
+                report('info', `Processando slot atual · ${visibleWindow(tape).text}`);
+                return;
+            }
+            res = consumeCursor(tape, { mode: 'enriched', allowRawFallback: true });
+            label = 'Fita · depositado (raw após erro)';
+        }
+        writeClipboard(res.text);
+        store.saveTape(null, res.tape);
+        syncQueueBadge();
+        success(label, visibleWindow(res.tape).text || preview(res.text));
+    }
+
+    function doTapeTuple() {
+        const tape = store.loadTape();
+        const res = consumeCursor(tape, { mode: 'tuple', allowRawFallback: true });
+        if (!res.slot) {
+            fail('Fita vazia');
+            return;
+        }
+        writeClipboard(res.text);
+        store.saveTape(null, res.tape);
+        syncQueueBadge();
+        success('Fita · tupla exportada', visibleWindow(res.tape).text || preview(res.text));
+    }
+
+    function doTapeFlip() {
+        const next = flipDir(store.loadTape());
+        store.saveTape(null, next);
+        syncQueueBadge();
+        const arrow = next.dir === 'rev' ? '◀ stack' : '▶ queue';
+        success(`Onda ${arrow}`, visibleWindow(next).text || 'Fita vazia');
+    }
+
+    function doTapeUnfold() {
+        const res = unfold(store.loadTape());
+        if (!res.ok) {
+            doPop();
+            return;
+        }
+        store.saveTape(null, res.tape);
+        syncQueueBadge();
+        success('Fita · dobra desfeita', visibleWindow(res.tape).text);
+    }
+
+    function doTapeCombine() {
+        const tape = store.loadTape();
+        if (!tape.cursor || tape.left.length === 0) {
+            fail('Precisa de 2 slots adjacentes para combinar');
+            return;
+        }
+        const leftSlot = tape.left[tape.left.length - 1];
+        const cursorSlot = tape.cursor;
+        if (combinePicker) {
+            combinePicker.close();
+            combinePicker = null;
+        }
+        combinePicker = showCombinePicker({
+            leftSlot,
+            cursorSlot,
+            ops: RPN_OPS,
+            onSelect: (op, { keepPair }) => {
+                combinePicker = null;
+                const combined = combineWithNeighbor(store.loadTape(), op.id, { keepPair });
+                if (!combined.ok)
+                    return;
+                store.saveTape(null, markSlotRunning(combined.tape, combined.slot.id));
+                syncQueueBadge({ running: true });
+                const payload = composeOpPayload(op.id, combined.leftSlot, combined.cursorSlot);
+                inferenceQueue
+                    .enqueue(async () => {
+                        const { answer, cached } = await callModel({
+                            prompt: payload.prompt,
+                            input: payload.input,
+                        });
+                        const done = setSlotResult(store.loadTape(), combined.slot.id, answer, {
+                            prompt: payload.prompt,
+                        });
+                        store.saveTape(null, done);
+                        success(
+                            cached ? `RPN ${op.id} (cache)` : `RPN ${op.id}`,
+                            visibleWindow(done).text || preview(answer)
+                        );
+                    })
+                    .catch(error => {
+                        store.saveTape(
+                            null,
+                            markSlotError(store.loadTape(), combined.slot.id, friendlyError(error))
+                        );
+                        fail(friendlyError(error));
+                    })
+                    .finally(() => syncQueueBadge());
+            },
+            onClose: () => {
+                combinePicker = null;
+            },
+        });
+    }
+
     async function execute(shortcut) {
         switch (shortcut.mode) {
+        case 'tape-collect':
+            return await doTapeCollect(shortcut);
+        case 'tape-deposit':
+            return doTapeDeposit();
+        case 'tape-tuple':
+            return doTapeTuple();
+        case 'tape-combine':
+            return doTapeCombine();
+        case 'tape-flip':
+            return doTapeFlip();
+        case 'tape-unfold':
+            return doTapeUnfold();
         case 'push-process':
             return await doPushProcess(shortcut);
         case 'process':
@@ -739,6 +963,14 @@ export function createActions({ settings }) {
         if (requiresPrompt(shortcut.mode) && !String(shortcut.prompt ?? '').trim()) {
             fail(`"${shortcut.label}" está sem prompt — configure em Preferências`);
             return;
+        }
+
+        if (shortcut.mode === 'tape-collect' && chord.tap('tape-collect').kind === 'double') {
+            const tape = store.loadTape();
+            if (tape.cursor && tape.left.length > 0) {
+                doTapeCombine();
+                return;
+            }
         }
 
         const ui = readUiConfig(settings);

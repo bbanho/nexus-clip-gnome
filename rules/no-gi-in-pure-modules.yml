@@ -20,3 +20,6 @@ files:
   - extension/lib/config.js
   - extension/lib/v1core.js
   - extension/lib/sse.js
+  - extension/lib/tape-core.js
+  - extension/lib/rpn-ops.js
+  - extension/lib/chord.js

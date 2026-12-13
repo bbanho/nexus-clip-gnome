@@ -12,10 +12,12 @@ import {
     loadFifo,
     loadHistory,
     loadStack,
+    loadTape,
     push,
     removeNode,
     saveFifo,
     saveStack,
+    saveTape,
 } from './helpers/store-node.js';
 
 function tmpDir(prefix = 'nexus-clip-') {
@@ -150,4 +152,25 @@ test('removeNode deletes a single item by id and leaves the rest intact', () => 
     const missing = removeNode(state, 'does-not-exist');
     assert.equal(missing.item, null);
     assert.equal(missing.state.items.length, 2);
+});
+
+test('saveTape/loadTape round-trips tape.json and migrates stack.json when tape.json is absent', () => {
+    const dir = tmpDir();
+    try {
+        saveStack(dir, {
+            schemaVersion: 1,
+            items: [{ id: 's1', text: 'legacy-item', kind: 'input', ts: 10 }],
+        });
+        const migrated = loadTape(dir);
+        assert.equal(migrated.schemaVersion, 2);
+        assert.equal(migrated.cursor.raw, 'legacy-item');
+
+        saveTape(dir, { ...migrated, dir: 'rev' });
+        assert.equal(loadTape(dir).dir, 'rev');
+
+        fs.writeFileSync(path.join(dir, 'tape.json'), '{bad json', 'utf8');
+        assert.equal(loadTape(dir).cursor, null);
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
 });

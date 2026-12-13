@@ -1,0 +1,410 @@
+% ============================================================================
+% Relatório de Estudo de Caso em Ambientes Computacionais Orgânicos
+% Assistidos por Inferência — Classe ABNTex2 autocontida.
+% Compilação: pdfLaTeX (2 passagens) ou Tectonic.
+% ============================================================================
+\documentclass[12pt,a4paper,brazil]{abntex2}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{indentfirst}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{booktabs,longtable,array}
+\usepackage{enumitem}
+\setlength{\emergencystretch}{2em}
+
+% ---------- símbolos canônicos (NOTACAO-CANONICA.md) ----------
+\newcommand{\Tr}{\mathsf{F}}               % operador de enriquecimento/tradução
+\newcommand{\Warrant}{\operatorname{warrant}}
+\newcommand{\Obs}{\mathcal{O}}             % conjunto de observadores
+\newcommand{\Hash}{\operatorname{hash}}
+\newcommand{\Id}{\mathrm{id}}
+\newcommand{\Loss}{\mathcal{L}}
+\newcommand{\Zip}{\mathcal{Z}}             % fita Zipper
+\newcommand{\Slots}{\mathcal{S}}           % universo de slots
+\newcommand{\Dir}{\mathcal{D}}             % conjunto de direções {fwd, rev}
+\newcommand{\status}[1]{\textsf{[#1]}}
+
+\newtheorem{definition}{Definição}[chapter]
+\newtheorem{theorem}{Teorema}[chapter]
+\newtheorem{proposition}{Proposição}[chapter]
+\theoremstyle{remark}
+\newtheorem*{remark}{Observação}
+\renewcommand{\proofname}{Prova}
+
+\title{\textbf{Relatório de Estudo de Caso em Ambientes Computacionais Orgânicos Assistidos por Inferência}\\[2mm]
+\large Unificação Algébrica por Zipper Tape, Fronteiras de Reversibilidade e Garantia Multi-Observador no \texttt{nexus-clip-gnome} (\texttt{ADR-0016})}
+\author{NEXUS Meta / Pesquisa Aplicada}
+\date{2026-12-07}
+
+\begin{document}
+\frenchspacing
+\maketitle
+
+% ============================================================================
+% PRETEXTUAL
+% ============================================================================
+\begin{pretextual}
+
+\begin{resumo}
+Este relatório apresenta um estudo de caso sobre a engenharia de \emph{ambientes computacionais orgânicos assistidos por inferência}, tomando como objeto empírico a evolução do sistema \texttt{nexus-clip-gnome} (extensão ESM/GJS para GNOME Shell em Wayland) sob a decisão arquitetural \texttt{ADR-0016}. Em fluxos de trabalho assistidos por modelos de linguagem, a assimetria de atalhos e a manutenção paralela de múltiplas máquinas de estado (pilha LIFO, fila FIFO e combinadores RPN) degradam a memória muscular do operador e ampliam a superfície de regressão. Propõe-se e formaliza-se a unificação dessas estruturas em uma única fita Zipper de Huet $\Zip = (\alpha, c, \beta, d, M_{\max})$ associada a ergonomia simétrica (\texttt{Super+C}, \texttt{Super+V}, \texttt{Super+Ctrl+C} e \emph{double-tap}) e combinadores binários RPN com reversibilidade em $O(1)$. A metodologia articula desenvolvimento orientado a testes (TDD) em três fatias incrementais, separação estrita entre núcleo puro e casca impura, envelope de reversibilidade por complementaridade ($A = U \setminus N$) e garantia epistêmica multi-observador ($\Warrant(\delta) = |A(\delta)| \ge n_{\min}(r)$). Os resultados medidos demonstram $483$ linhas puras de núcleo Zipper/RPN/Chord, $150$ testes unitários e estáticos sem falhas em $\approx 221\,\text{ms}$, zero achados estruturais no \texttt{ast-grep}, compilação estrita de esquema GNOME e execução em runtime GJS real.
+
+\vspace{4mm}
+\noindent\textbf{Palavras-chave:} ambientes computacionais orgânicos; Zipper de Huet; notação polonesa reversa; garantia multi-observador; reversibilidade; GNOME Shell.
+\end{resumo}
+
+{\renewcommand{\abstractname}{Abstract}
+\begin{abstract}
+This report presents a case study on the engineering of \emph{inference-assisted organic computing environments}, taking the evolution of \texttt{nexus-clip-gnome} (an ESM/GJS extension for GNOME Shell on Wayland) under architectural decision \texttt{ADR-0016} as its empirical subject. In LLM-assisted desktop workflows, asymmetric keyboard shortcuts and parallel state machines (LIFO stack, FIFO queue, and RPN combinators) disrupt operator muscle memory and widen the regression surface. We formalize the unification of these structures into a single Huet Zipper tape $\Zip = (\alpha, c, \beta, d, M_{\max})$ paired with symmetrical ergonomics (\texttt{Super+C}, \texttt{Super+V}, \texttt{Super+Ctrl+C}, and double-tap) and $O(1)$-reversible RPN binary combinators. The methodology combines incremental Red--Green--Refactor TDD across three slices, strict pure-core/impure-shell separation, a negative reversibility envelope ($A = U \setminus N$), and multi-observer epistemic warrant ($\Warrant(\delta) = |A(\delta)| \ge n_{\min}(r)$). Empirical measurements show $483$ pure LOC for the Zipper/RPN/Chord core, $150$ passing Node tests with zero failures in $\approx 221\,\text{ms}$, zero \texttt{ast-grep} findings, strict GNOME schema compilation, and verified GJS runtime execution.
+\end{abstract}}
+
+\listoftables
+\tableofcontents
+
+\end{pretextual}
+
+% ============================================================================
+% TEXTUAL
+% ============================================================================
+\begin{textual}
+
+% ----------------------------------------------------------------------------
+\chapter{Introdução e Delimitação do Estudo de Caso}
+\label{cap:intro}
+% ----------------------------------------------------------------------------
+
+\section{Ambientes computacionais orgânicos assistidos por inferência}
+\label{sec:ambientes}
+
+Denomina-se \emph{ambiente computacional orgânico assistido por inferência} o ecossistema de trabalho vivo em que a interação humana contínua (memória muscular, edição, seleção e transferência de texto), a inferência assíncrona por modelos de linguagem (via \emph{gateways} HTTP locais ou remotos) e a persistência estruturada co-evoluem sob restrições físicas e de processo não triviais. Diferentemente de aplicações isoladas de linha de comando ou serviços \emph{stateless}, tais ambientes operam dentro de fronteiras sensíveis do sistema operacional: no caso do desktop Linux sob Wayland, uma extensão executada no processo do compositor GNOME Shell compartilha a \emph{thread} principal da interface gráfica; qualquer importação indevida de GTK ou bloqueio síncrono de E/S pode congelar toda a sessão gráfica, enquanto qualquer escrita implícita na área de transferência do sistema pode corromper dados do operador ou gerar laços de retroalimentação.
+
+Nesse contexto, a qualidade do ambiente não depende apenas da capacidade do modelo de linguagem, mas da \textbf{ergonomia motora} dos comandos, da \textbf{simplicidade algébrica} do estado mantido e da \textbf{verificabilidade mecânica} das fronteiras de segurança.
+
+\section{Objeto empírico e questões de pesquisa}
+\label{sec:objeto}
+
+O objeto empírico deste estudo de caso é a extensão \texttt{nexus-clip-gnome} (ramo \texttt{feat/shortcut-wizard}), desenvolvida como adaptador de área de transferência própria para o ecossistema NEXUS \cite{adr0016,constraints}. Na versão analisada, o repositório totaliza $6.612$ linhas entre módulos de biblioteca (\texttt{extension/lib/*.js}) e suítes de teste (\texttt{tests/*.test.js}), das quais $483$ linhas puras e $306$ linhas de testes dedicados implementam o núcleo Zipper Tape, os combinadores RPN e o detector temporal de \emph{double-tap}.
+
+O estudo responde a três questões de pesquisa:
+\begin{description}[leftmargin=2.0em,style=nextline]
+\item[QP1 (Unificação algébrica)] É possível substituir máquinas de estado paralelas (pilha LIFO, fila FIFO e combinadores RPN) por uma única estrutura Zipper sem perda de expressividade operacional?
+\item[QP2 (Garantia multi-observador)] Como assegurar, com baixo custo temporal ($< 90\,\text{s}$), que invariantes críticos de compositor e fronteira de área de transferência não dependam apenas de auto-afirmação dos testes unitários?
+\item[QP3 (Ergonomia e reversibilidade)] Como preservar a memória muscular de \texttt{Ctrl+C}/\texttt{Ctrl+V} e garantir reversibilidade em $O(1)$ mesmo sob enriquecimento assíncrono em segundo plano?
+\end{description}
+
+\section{Critérios de validade dos enunciados}
+\label{sec:criterios}
+
+Adota-se a taxonomia epistêmica da base matemática do NEXUS \cite{mathbase}, resumida na Tabela~\ref{tab:status-criterios}. Todo enunciado deste relatório pertence a exatamente uma dessas categorias, impedindo que convenções de projeto sejam confundidas com provas empíricas.
+
+\begin{table}[htbp]
+\centering
+\caption{Critérios de validade dos enunciados adotados neste relatório.}
+\label{tab:status-criterios}
+\begin{tabular}{@{}cl@{}}
+\toprule
+\textbf{Status} & \textbf{Definição operacional} \\
+\midrule
+\status{D} & Definição ou convenção formal; não constitui afirmação empírica. \\
+\status{T} & Teorema ou proposição deduzida das definições declaradas. \\
+\status{E} & Resultado empírico medido por execução reproduzível no repositório. \\
+\status{H} & Hipótese em aberto ou afirmação ainda não instrumentada em runtime. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ----------------------------------------------------------------------------
+\chapter{Notação Canônica e Fundamentação Teórica}
+\label{cap:fundamentacao}
+% ----------------------------------------------------------------------------
+
+\section{Notação canônica}
+\label{sec:notacao}
+
+Em conformidade estrita com \texttt{NOTACAO-CANONICA.md} \cite{mathbase}, as letras $T$ e $L$ não são usadas de forma nua em expressões matemáticas, evitando colisão com operadores de aresta ($\mathsf{T}_e$), tensores ($\mathcal{T}$), laplacianos ($\mathbf{L}$) e funcionais de perda ($\Loss$). A Tabela~\ref{tab:notacao} fixa os símbolos empregados neste estudo.
+
+\begin{table}[htbp]
+\centering
+\caption{Símbolos canônicos empregados na formalização.}
+\label{tab:notacao}
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Símbolo} & \textbf{Domínio / Tipo} & \textbf{Significado neste estudo} \\
+\midrule
+$\Zip = (\alpha, c, \beta, d, M_{\max})$ & Estado da fita & Zipper de Huet com direção e teto \\
+$\alpha, \beta \in \Slots^*$ & Sequências de slots & Contexto esquerdo (passado) e direito (futuro) \\
+$c \in \Slots \cup \{\bot\}$ & Foco & Slot sob o cabeçote da fita \\
+$d \in \{\rightarrow, \leftarrow\}$ & Direção & Sentido de avanço da onda (\texttt{fwd} / \texttt{rev}) \\
+$\Tr$ & Operador & Enriquecimento assíncrono ($\Tr(a) = a'$) \\
+$k \in \mathbb{N}$ & Discreto & Passo causal de transição na fita \\
+$t \in \mathbb{R}_{\ge 0}$ & Contínuo & Tempo físico (\emph{timestamps} e janela $320\,\text{ms}$) \\
+$\ell_0..\ell_3$ & Estratos & Níveis de representação no índice NEXUS \\
+$\Warrant(\delta) = |A(\delta)|$ & Cardinalidade & Observadores independentes que separam $\delta$ \\
+$A = U \setminus N$ & Conjunto admitido & Complemento do conjunto negado $N$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Quatro pilares teóricos}
+\label{sec:pilares}
+
+\begin{enumerate}[leftmargin=1.8em]
+\item \textbf{Zipper de Huet \cite{huet1997}:} estrutura funcional que representa uma coleção linear com foco móvel $(\alpha, c, \beta)$, permitindo inserção, consumo e deslocamento local em $O(1)$ sem mutação destrutiva (\emph{Copy-on-Write}).
+\item \textbf{Notação Polonesa Reversa (RPN) \cite{hamblin1962}:} combinadores binários aplicados sobre elementos adjacentes $[a] \oplus_{\mathrm{op}} [b]$ eliminam parênteses e menus modais profundos, reduzindo a composição semântica a um seletor instantâneo de operador no ponto de retorno do cabeçote.
+\item \textbf{Núcleo Funcional / Casca Imperativa e Envelope Negativo \cite{cockburn2005,envelope}:} toda lógica de transição reside em módulos ESM puros sem dependências de \texttt{gi://} ou E/S; a fronteira de escrita na área de transferência do sistema é definida negativamente por $A = U \setminus N$, proibindo qualquer escrita implícita durante captura ou inferência.
+\item \textbf{Garantia por Cardinalidade de Observadores \cite{mathbase}:} uma propriedade $\delta$ só é considerada garantida quando observada por $|A(\delta)| \ge n_{\min}(r)$ mecanismos independentes, evitando validação circular baseada apenas em testes escritos pelo mesmo autor do código.
+\end{enumerate}
+
+% ----------------------------------------------------------------------------
+\chapter{Modelo Algébrico do Zipper Tape (\texttt{ADR-0016})}
+\label{cap:modelo}
+% ----------------------------------------------------------------------------
+
+\section{Definições formais}
+\label{sec:definicoes}
+
+\begin{definition}[Slot enriquecível]
+\label{def:slot}
+Um \emph{slot} $s \in \Slots$ é a tupla
+\begin{equation}
+s = (\mathrm{id},\; a,\; a',\; \sigma,\; p,\; \mathrm{op},\; P,\; \Phi,\; t),
+\label{eq:slot}
+\end{equation}
+em que $\mathrm{id}$ é o identificador único, $a \in \Sigma^+$ é o texto cru (\texttt{raw}), $a' \in \Sigma^+ \cup \{\bot\}$ é o texto enriquecido (\texttt{enriched}), $\sigma \in \{\mathrm{queued}, \mathrm{running}, \mathrm{ready}, \mathrm{error}\}$ é o estado do ciclo de inferência, $p$ é o \emph{prompt} opcional, $\mathrm{op} \in \{\mathrm{prompt}, \mathrm{diff}, \mathrm{merge}, \mathrm{schema}, \mathrm{glossary}, \bot\}$ é o operador RPN associado, $P = [\mathrm{id}_a, \mathrm{id}_b]$ registra os pais em DAG (\texttt{parentIds}), $\Phi$ guarda os slots originais dobrados (\texttt{folded}) e $t \in \mathbb{R}_{\ge 0}$ é o instante físico de criação. \status{D}
+\end{definition}
+
+\begin{definition}[Fita Zipper]
+\label{def:zipper}
+A fita Zipper é a quíntupla
+\begin{equation}
+\Zip = (\alpha,\; c,\; \beta,\; d,\; M_{\max}),
+\label{eq:zipper}
+\end{equation}
+com $\alpha, \beta \in \Slots^*$, $c \in \Slots \cup \{\bot\}$, $d \in \{\rightarrow, \leftarrow\}$ e $M_{\max} = 128$. \status{D}
+\end{definition}
+
+\section{Invariantes estruturais e teoremas}
+\label{sec:teoremas}
+
+\begin{proposition}[Foco não-nulo e limite determinístico]
+\label{prop:foco}
+Para toda fita normalizada por \texttt{normalizeLoadedTape} e \texttt{clampTape} em \texttt{tape-core.js}, valem:
+(a) $|\alpha| + |\beta| > 0 \implies c \neq \bot$; e
+(b) $|\alpha| + \mathbb{I}(c \neq \bot) + |\beta| \le M_{\max}$. \status{T}
+\end{proposition}
+\begin{proof}
+Por construção de \texttt{normalizeLoadedTape}, se $c = \bot$ e $|\beta| > 0$, o primeiro elemento de $\beta$ é promovido a $c$; caso $|\beta| = 0$ e $|\alpha| > 0$, o último elemento de $\alpha$ é promovido a $c$. Em seguida, \texttt{clampTape} remove iterativamente elementos de $\alpha.\mathrm{shift}()$ e, se necessário, de $\beta.\mathrm{pop}()$ até que a cardinalidade total não exceda $M_{\max}$.
+\end{proof}
+
+\begin{theorem}[Dualidade de onda FIFO/LIFO e colapso para 1 slot]
+\label{thm:onda}
+Sejam $n$ slots depositados em sequência na fita $\Zip$ via \texttt{appendSlot} e já no estado $\sigma = \mathrm{ready}$. Então:
+\begin{enumerate}[leftmargin=1.8em]
+\item Se $n = 1$, a operação \texttt{consumeCursor} emite $a'_1$ sem deslocamento, reproduzindo exatamente o comportamento direto de 1 slot;
+\item Se $d = \rightarrow$ (\texttt{fwd}) e $c$ inicia na posição $1$, $n$ chamadas sucessivas a \texttt{consumeCursor} emitem $(a'_1, a'_2, \dots, a'_n)$ (semântica \emph{queue $\to$ queue});
+\item Se $d = \leftarrow$ (\texttt{rev}) e $c$ inicia na posição $n$ após \texttt{flipDir}, $n$ chamadas sucessivas emitem $(a'_n, a'_{n-1}, \dots, a'_1)$ (semântica \emph{queue $\to$ stack}).
+\end{enumerate}
+\status{T}
+\end{theorem}
+\begin{proof}
+Em \texttt{appendSlot}, quando $c \neq \bot$, cada novo slot é anexado ao fim de $\beta$ sem alterar $c$, preservando a ordem cronológica $(\alpha, c, \beta) = ([], s_1, [s_2, \dots, s_n])$. Como \texttt{consumeCursor} avança $\delta = +1$ quando $d = \rightarrow$ e $\delta = -1$ quando $d = \leftarrow$, a sequência emitida coincide com a leitura direta para frente no caso (2) e com a leitura reversa no caso (3). Para $n = 1$, $\alpha = \beta = []$, logo \texttt{canAdvance} é falso e $c$ permanece em $s_1$ (caso 1).
+\end{proof}
+
+\begin{theorem}[Reversibilidade em $O(1)$ do Combine-Back RPN]
+\label{thm:rpn}
+Seja $\Zip = (\alpha, c, \beta, d, M_{\max})$ com $|\alpha| \ge 1$ e $c \neq \bot$. Se $\Zip' = \texttt{combineWithNeighbor}(\Zip, \mathrm{op})$ e $\Zip'' = \texttt{unfold}(\Zip')$, então $\Zip''$ restaura exatamente $(\alpha, c, \beta)$ em tempo $O(1)$, preservando ainda $\mathrm{parentIds} = [a.\mathrm{id}, b.\mathrm{id}]$ no slot combinado antes da dobra. \status{T}
+\end{theorem}
+\begin{proof}
+A função \texttt{combineWithNeighbor} extrai $a = \alpha.\mathrm{pop}()$ e $b = c$, construindo $s_{\mathrm{rpn}}$ com $\Phi = [a, b]$ e $P = [a.\mathrm{id}, b.\mathrm{id}]$. A função \texttt{unfold} lê diretamente $\Phi = [a, b]$ do cursor atual sem percorrer $\alpha$ ou $\beta$, recoloca $a$ ao fim de $\alpha$ e restaura $c \leftarrow b$ em número constante de operações.
+\end{proof}
+
+\section{Ergonomia simétrica e persistência resiliente}
+\label{sec:ergonomia}
+
+A ergonomia da \texttt{ADR-0016} mapeia \texttt{Super+C} para \texttt{tape-collect}, \texttt{Super+V} para \texttt{tape-deposit} e \texttt{Super+Ctrl+C} para \texttt{tape-tuple}, mantendo \texttt{Ctrl+C}/\texttt{Ctrl+V} reservados aos aplicativos do desktop. O detector puro \texttt{createChordDetector} (\texttt{chord.js}) injeta o relógio \texttt{now()} para identificar \emph{double-tap} em $\Delta t \le 320\,\text{ms}$: em \texttt{Super+V} aciona \texttt{flipDir}; em \texttt{Super+C} (ou \texttt{Alt+Super+B}) abre o seletor RPN (\texttt{p}, \texttt{d}, \texttt{m}, \texttt{s}, \texttt{g}) sobre $[a, b]$. A persistência em \texttt{store-io.js} grava \texttt{tape.json} (\texttt{schemaVersion: 2}), migra automaticamente \texttt{stack.json} quando \texttt{tape.json} está ausente e degrada para fita vazia caso o JSON esteja corrompido (\texttt{CP-07}).
+
+% ----------------------------------------------------------------------------
+\chapter{Metodologia do Estudo de Caso e Articulação com o Corpus NEXUS}
+\label{cap:metodologia}
+% ----------------------------------------------------------------------------
+
+\section{Protocolo de execução em fatias TDD}
+\label{sec:fatias}
+
+Seguindo as diretrizes de estudo de caso em engenharia de software \cite{runeson2009} e o método de verificação vigente no NEXUS \cite{metodo}, a implementação foi conduzida em ciclo \emph{Red--Green--Refactor} dividido em três fatias incrementais:
+\begin{enumerate}[leftmargin=1.8em]
+\item \textbf{Fatia 1 (Núcleo Zipper e Persistência):} criação de \texttt{tape-core.js}, \texttt{tape-core.test.js} e suporte a \texttt{loadTape}/\texttt{saveTape} em \texttt{store-io.js} e \texttt{store.js}.
+\item \textbf{Fatia 2 (RPN, Chord e Atalhos Simétricos):} criação de \texttt{rpn-ops.js}, \texttt{chord.js}, seus respectivos testes e integração em \texttt{shortcuts.js} e \texttt{command-keys.js}.
+\item \textbf{Fatia 3 (Casca Shell e Script Opt-in):} integração em \texttt{hud.js} (\texttt{showCombinePicker}), \texttt{actions.js} (\texttt{doTapeCollect}, \texttt{doTapeDeposit}, \texttt{doTapeTuple}, \texttt{doTapeCombine}, \texttt{doTapeFlip}, \texttt{doTapeUnfold}) e criação do script manual \texttt{scripts/configure-gnome-super-v.sh}.
+\end{enumerate}
+
+\section{Articulação com o corpus metodológico NEXUS}
+\label{sec:articulacao}
+
+A Tabela~\ref{tab:articulacao} sintetiza como o estudo de caso materializa conceitos formais previamente estabelecidos no meta-repositório \texttt{nexus-meta}, distinguindo explicitamente analogias estruturais de fatos verificados.
+
+\begin{table}[htbp]
+\centering
+\caption{Articulação entre o estudo de caso \texttt{nexus-clip-gnome} e o corpus \texttt{nexus-meta}.}
+\label{tab:articulacao}
+\small
+\begin{tabular}{@{}p{4.0cm}p{4.0cm}p{6.0cm}@{}}
+\toprule
+\textbf{Mecanismo no estudo de caso} & \textbf{Referência NEXUS} & \textbf{Natureza da relação} \\
+\midrule
+Fita única $\Zip$ lida em $d \in \{\rightarrow, \leftarrow\}$ & \texttt{SPEC-ALGEBRA-TRADUCAO} \cite{spec} & \emph{Analogia estrutural:} uma única estrutura lida em dois sentidos, evitando duplicação de máquinas. \\
+Portão \texttt{make check} com 5 observadores & \texttt{nexus-math-base.tex} \cite{mathbase} & \emph{Verificado:} $\Warrant(\delta) = |A(\delta)| \ge n_{\min}(r)$ com ferramentas externas independentes. \\
+Fronteira negativa de clipboard e \texttt{unfold} $O(1)$ & \texttt{ENVELOPE-DE-REVERSIBILIDADE} \cite{envelope} & \emph{Verificado:} escrita implícita em $N$; apenas exportação explícita em $A = U \setminus N$. \\
+Ciclo TDD $< 90\,\text{s}$ & \texttt{METODO-VERIFICACAO-VIGENTE} \cite{metodo} & \emph{Verificado:} orçamento temporal respeitado ($\approx 1\text{--}2\,\text{s}$ medidos). \\
+Separação Engine $\times$ Clip $\times$ OTD & \texttt{ADR-049} \cite{adr049} & \emph{Verificado:} ingestão indexa código/docs do repo, nunca clipboard em runtime. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Garantia multi-observador no portão \texttt{make check}}
+\label{sec:observadores}
+
+Para atender ao critério $\Warrant(\delta) = |A(\delta)| \ge n_{\min}(r)$ com $n_{\min} = 3$ nas fronteiras críticas (\texttt{CP-01}, \texttt{CP-03}, \texttt{B-06}), o portão \texttt{make check} combina cinco observadores independentes: (1) \texttt{node --test} (suíte unitária e estática de fronteira); (2) \texttt{node --check} (analisador sintático V8); (3) \texttt{glib-compile-schemas --strict} (compilador externo GNOME); (4) \texttt{ast-grep scan} (motor AST externo sobre \texttt{rules/*.yml}); e (5) \texttt{gjs -m tests/gjs-store-smoke.mjs} (runtime GJS/Gio real).
+
+% ----------------------------------------------------------------------------
+\chapter{Resultados Empíricos, Rastreabilidade e Falseabilidade}
+\label{cap:resultados}
+% ----------------------------------------------------------------------------
+
+\section{Medições empíricas}
+\label{sec:medicoes}
+
+A Tabela~\ref{tab:medicoes} consolida as métricas medidas diretamente no repositório \texttt{nexus-clip-gnome} e na instância local do NEXUS após a execução da última fatia.
+
+\begin{table}[htbp]
+\centering
+\caption{Medições empíricas verificadas no estudo de caso \status{E}.}
+\label{tab:medicoes}
+\begin{tabular}{@{}llr@{}}
+\toprule
+\textbf{Dimensão medida} & \textbf{Instrumento / Comando} & \textbf{Resultado} \\
+\midrule
+Núcleo puro Zipper/RPN/Chord & \texttt{wc -l tape-core.js rpn-ops.js chord.js} & $483$ LOC \\
+Testes TDD novos & \texttt{wc -l tape-core.test.js rpn-ops.test.js chord.test.js} & $306$ LOC \\
+Total biblioteca + testes & \texttt{wc -l extension/lib/*.js tests/*.test.js} & $6.612$ LOC \\
+Suíte Node (\texttt{make check}) & \texttt{node --test} & $150$ pass, $0$ fail ($221\,\text{ms}$) \\
+Análise AST externa & \texttt{ast-grep scan} (\texttt{rules/*.yml}) & $0$ achados \\
+Esquema GSettings & \texttt{glib-compile-schemas --strict} & $0$ erros/avisos \\
+Adaptador GJS real & \texttt{gjs -m tests/gjs-store-smoke.mjs} & \emph{exit code} $0$ \\
+Ingestão no NEXUS & \texttt{nexus\_map(project="ingest/nexus-clip-gnome")} & $84$ arquivos indexados \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Matriz completa de rastreabilidade}
+\label{sec:matriz}
+
+A Tabela~\ref{tab:rastreabilidade} mapeia os módulos de \texttt{nexus-clip-gnome} aos seus testes, regras AST, invariantes (\texttt{B-*}, \texttt{CP-*}) e ADRs.
+
+\begin{longtable}{@{}p{3.0cm}p{1.3cm}p{3.4cm}p{2.7cm}p{2.0cm}p{1.2cm}@{}}
+\caption{Matriz de rastreabilidade código $\leftrightarrow$ testes $\leftrightarrow$ regras AST $\leftrightarrow$ invariantes $\leftrightarrow$ ADRs.}
+\label{tab:rastreabilidade}\\
+\toprule
+\textbf{Artefato} & \textbf{Camada} & \textbf{Testes} & \textbf{Regras AST} & \textbf{Invariantes} & \textbf{ADRs} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Artefato} & \textbf{Camada} & \textbf{Testes} & \textbf{Regras AST} & \textbf{Invariantes} & \textbf{ADRs} \\
+\midrule
+\endhead
+\texttt{tape-core.js} & Pura & \texttt{tape-core.test.js} & \texttt{no-gi-in-pure} & B-05, CP-06, CP-07 & 0016 \\
+\texttt{rpn-ops.js} & Pura & \texttt{rpn-ops.test.js} & \texttt{no-gi-in-pure} & B-05 & 0016 \\
+\texttt{chord.js} & Pura & \texttt{chord.test.js} & \texttt{no-gi-in-pure} & --- & 0016 \\
+\texttt{store-core.js} & Pura & \texttt{store-core.test.js} & \texttt{no-gi-in-pure} & B-05, CP-06, CP-07 & 0005, 0010 \\
+\texttt{store-io.js} & Adapter & \texttt{store-node.test.js} & \texttt{no-gi-in-pure} & CP-07, CP-16 & 0005, 0016 \\
+\texttt{store.js} & GJS/Gio & \texttt{gjs-store-smoke.mjs} & \texttt{no-gtk}, \texttt{no-node} & B-06, CP-01 & 0005, 0009, 0016 \\
+\texttt{shortcuts.js} & Pura & \texttt{shortcuts.test.js} & \texttt{no-gi-in-pure} & B-07, CP-04, CP-05 & 0008, 0014, 0016 \\
+\texttt{command-keys.js} & Pura & \texttt{command-keys.test.js} & --- & CP-03, CP-08 & 0012, 0014, 0016 \\
+\texttt{config.js} & Adapter & \texttt{config.test.js} & \texttt{no-gi-in-pure} & CP-10, CP-11 & 0006, 0008 \\
+\texttt{history-core.js} & Pura & \texttt{history-core.test.js} & \texttt{no-gi-in-pure} & CP-16, CP-19 & 0011, 0013 \\
+\texttt{notify-policy.js} & Pura & \texttt{notify-policy.test.js} & \texttt{no-gi-in-pure} & CP-15 & 0011 \\
+\texttt{pipeline.js} & Pura & \texttt{pipeline.test.js} & --- & B-05, CP-12 & 0015 \\
+\texttt{prompts.js} & Pura & \texttt{prompts.test.js} & \texttt{no-gi-in-pure} & --- & 0011 \\
+\texttt{provenance.js} & Pura & \texttt{provenance.test.js} & --- & B-03, CP-19 & 0013 \\
+\texttt{text-gate.js} & Pura & \texttt{text-gate.test.js} & --- & B-04, CP-18 & 0013 \\
+\texttt{v1core.js} & Pura & \texttt{v1core.test.js} & \texttt{no-gi-in-pure} & --- & 0002, 0003 \\
+\texttt{sse.js} & Pura & \texttt{sse.test.js} & \texttt{no-gi-in-pure} & --- & 0002, 0003 \\
+\texttt{v1client.js} & GJS & \texttt{gjs-client-smoke.mjs} & \texttt{no-gtk}, \texttt{no-node} & B-06, CP-01 & 0002, 0007 \\
+\texttt{hud.js} & Shell St & \texttt{shell-boundary.test.js} & \texttt{no-gtk}, \texttt{clipboard} & B-02, B-06, CP-03 & 0009, 0011, 0016 \\
+\texttt{actions.js} & Shell & \texttt{shell-boundary.test.js} & \texttt{no-gtk}, \texttt{clipboard} & B-01, B-02, CP-03 & 0008, 0014--0016 \\
+\texttt{gschema.xml} & Schema & \texttt{schema.test.js} & \texttt{glib-compile} & B-07, CP-08, CP-09 & 0008, 0012 \\
+\texttt{configure-gnome-super-v.sh} & Script & Inspeção manual & --- & B-07 (opt-in) & 0016 \\
+\bottomrule
+\end{longtable}
+
+\section{Status das afirmações e critérios de falseabilidade}
+\label{sec:status-afirmacoes}
+
+\begin{longtable}{@{}p{6.2cm}p{1.4cm}p{6.2cm}@{}}
+\caption{Status epistêmico das afirmações deste estudo de caso.}
+\label{tab:status-afirmacoes}\\
+\toprule
+\textbf{Afirmação} & \textbf{Status} & \textbf{Evidência ou limite} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Afirmação} & \textbf{Status} & \textbf{Evidência ou limite} \\
+\midrule
+\endhead
+Unificação de LIFO/FIFO/RPN em $\Zip$ & \status{T} & Teoremas~\ref{thm:onda} e \ref{thm:rpn} + \texttt{tape-core.js} \\
+Reversibilidade em $O(1)$ de dobras RPN & \status{T} & Teorema~\ref{thm:rpn} + \texttt{tape-core.test.js} \\
+Portão \texttt{make check} verde ($150/150$) & \status{E} & Execução medida ($221\,\text{ms}$, $0$ achados AST) \\
+Fronteira negativa de clipboard (\texttt{CP-03}) & \status{E} & \texttt{shell-boundary.test.js} + \texttt{ast-grep} \\
+Redução de \emph{typos} em usuários humanos & \status{H} & Hipótese ergonômica; sem estudo longitudinal \\
+\bottomrule
+\end{longtable}
+
+Os comandos abaixo permitem falsear diretamente os resultados empíricos:
+
+\begin{verbatim}
+PATH="/home/linuxbrew/.linuxbrew/bin:$PATH" make -C /var/home/bruno/_dev/repo/nexus-clip-gnome check
+PATH="/home/linuxbrew/.linuxbrew/bin:$PATH" make -C /var/home/bruno/_dev/repo/nexus-clip-gnome structural
+gjs -m /var/home/bruno/_dev/repo/nexus-clip-gnome/tests/gjs-store-smoke.mjs
+\end{verbatim}
+
+% ----------------------------------------------------------------------------
+\chapter{Ameaças à Validade, Limites e Trabalhos Futuros}
+\label{cap:ameacas}
+% ----------------------------------------------------------------------------
+
+Com rigor metodológico, registram-se quatro limites do estudo atual:
+\begin{enumerate}[leftmargin=1.8em]
+\item \textbf{Cobertura de linhas não instrumentada:} conforme \texttt{CONSTRAINTS.md} \cite{constraints}, o portão \texttt{node --test} ainda não impõe limiar numérico de cobertura de linhas.
+\item \textbf{Validação em GNOME Shell ao vivo:} os módulos de interface (\texttt{hud.js}, \texttt{actions.js}, \texttt{prefs.js}) dependem de execução manual em sessão Wayland real (\texttt{EVIDENCE.md}).
+\item \textbf{Escopo parcial da regra \texttt{no-gi-in-pure-modules.yml}:} quatro módulos puros (\texttt{command-keys.js}, \texttt{pipeline.js}, \texttt{provenance.js}, \texttt{text-gate.js}) já são testados em Node, mas ainda não constam na lista explícita \texttt{files:} da regra AST.
+\item \textbf{Ausência de experimento ergonômico controlado:} a redução de \emph{typos} com \texttt{Super+C}/\texttt{Super+V} permanece como hipótese \status{H} até avaliação com múltiplos participantes.
+\end{enumerate}
+
+Como trabalhos futuros imediatos, destacam-se a inclusão dos quatro módulos puros remanescentes em \texttt{rules/no-gi-in-pure-modules.yml}, a instrumentação de cobertura no CI, a ponte opcional com \texttt{OpenTabletDriver} via D-Bus (\texttt{ADR-049}) e a condução de estudo ergonômico longitudinal.
+
+\end{textual}
+
+% ============================================================================
+% POSTEXTUAL
+% ============================================================================
+\begin{postextual}
+
+\begin{thebibliography}{99}
+\bibitem{huet1997} HUET, G. The Zipper. \emph{Journal of Functional Programming}, v. 7, n. 5, p. 549--554, 1997.
+\bibitem{hamblin1962} HAMBLIN, C. L. Translation to and from Polish Notation. \emph{The Computer Journal}, v. 5, n. 3, p. 210--213, 1962.
+\bibitem{runeson2009} RUNESON, P.; HÖST, M. Guidelines for conducting and reporting case study research in software engineering. \emph{Empirical Software Engineering}, v. 14, n. 2, p. 131--164, 2009.
+\bibitem{cockburn2005} COCKBURN, A. Hexagonal Architecture (Ports and Adapters). 2005.
+\bibitem{mathbase} NEXUS META. \emph{Base Matemática do NEXUS}. Relatório técnico ABNTex2 (\texttt{docs/latex/nexus-math-base.tex}), 2026.
+\bibitem{spec} NEXUS META. \emph{SPEC: Álgebra de Tradução NEXUS}. 2026.
+\bibitem{envelope} NEXUS META. \emph{Envelope de Reversibilidade}. 2026.
+\bibitem{metodo} NEXUS META. \emph{Método de Verificação Vigente}. 2026.
+\bibitem{adr049} NEXUS META. \emph{ADR-049: Nexus Clip $\times$ OpenTabletDriver}. 2026.
+\bibitem{adr0016} NEXUS CLIP GNOME. \emph{ADR-0016: Zipper Tape, Symmetrical Super+C/V/Ctrl+C, and RPN Combine-Back}. 2026.
+\bibitem{constraints} NEXUS CLIP GNOME. \emph{CONSTRAINTS.md}. 2026.
+\end{thebibliography}
+
+\end{postextual}
+
+\end{document}

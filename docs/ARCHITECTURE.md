@@ -1,7 +1,8 @@
 # Architecture — Nexus Clip GNOME Extension
 
-A GNOME Shell 45–51 extension (ESM / GJS) that gives Nexus its **own clipboard**: a LIFO
-stack of inputs/results, a FIFO of prompts, user-defined shortcuts with per-shortcut
+A GNOME Shell 45–51 extension (ESM / GJS) that gives Nexus its **own clipboard**: a
+Zipper Tape (`tape.json`, ADR-0016) unifying LIFO/FIFO/RPN flows with backward-compatible
+`stack.json` migration, a FIFO of prompts, user-defined shortcuts with per-shortcut
 prompts, and inference over an OpenAI-compatible `/v1` endpoint.
 
 The system clipboard is a **boundary**, not the storage. It is read only by the explicit
@@ -52,12 +53,24 @@ extension/
     ├── v1core.js              # PURE: buildMessages / buildPayload / parseCompletion
     ├── sse.js                 # PURE: createSseParser + createUtf8Decoder
     ├── store-core.js          # PURE: LIFO/FIFO semantics, node shape, removeNode, schemaVersion
-    ├── store-io.js            # serialization over an injected file adapter (+ loadHistory)
+    ├── store-io.js            # serialization over an injected file adapter (+ loadTape/loadHistory)
+    ├── tape-core.js           # PURE: Zipper Tape (left | cursor | right + dir) & RPN unfold
+    ├── rpn-ops.js             # PURE: RPN binary operators (prompt, diff, merge, schema, glossary)
+    ├── chord.js               # PURE: double-tap detector with injected clock (320 ms)
+    ├── pipeline.js            # PURE: pure pipeline orchestration helpers
+    ├── provenance.js          # PURE: UUID + hash + counters provenance record
+    ├── text-gate.js           # PURE: NEXUS-TEXT-1 audited text intake gate
     └── store.js               # GJS/Gio adapter (shell + prefs)
 
 tests/
 ├── helpers/
 │   └── store-node.js          # Node fs adapter used by the tests
+├── chord.test.js
+├── rpn-ops.test.js
+├── tape-core.test.js
+├── pipeline.test.js
+├── provenance.test.js
+├── text-gate.test.js
 ├── store-core.test.js
 ├── store-node.test.js
 ├── shortcuts.test.js
@@ -83,6 +96,12 @@ tests/
 | `command-keys.js` | Command palette map, accelerator normalization, queue badge text | ✅ pure |
 | `config.js` | GSettings read/write, migration, registration signature | ✅ fake settings |
 | `store-core.js` | LIFO/FIFO semantics, node shape, `removeNode`, clamping | ✅ pure |
+| `tape-core.js` | Zipper Tape (`left`, `cursor`, `right`, `dir`), `unfold`, `migrateStackToTape` | ✅ pure |
+| `rpn-ops.js` | RPN binary operators (`prompt`, `diff`, `merge`, `schema`, `glossary`) | ✅ pure |
+| `chord.js` | Double-tap detector (`windowMs = 320`, injected clock) | ✅ pure |
+| `pipeline.js` | Pure inference/queue pipeline helpers | ✅ pure |
+| `provenance.js` | Leak-free provenance (`UUID` + hash + counters only, CP-19) | ✅ pure |
+| `text-gate.js` | Audited text intake (`NEXUS-TEXT-1\n`, 64 KiB cap, CP-18) | ✅ pure |
 | `store-io.js` | JSON/JSONL serialization over injected primitives (+ `loadHistory`) | ✅ via adapters |
 | `store-node.js` (in `tests/helpers/`) | Node filesystem adapter | ✅ |
 | `v1core.js` | Payload/message building + completion parsing | ✅ pure |
@@ -228,6 +247,21 @@ flowchart LR
   (when `status-chip` is on) and the history log; a **system notification** fires only per
   `notify-level` (`errors` by default, `all`, or `silent`).
 
+### 4.7 Zipper Tape, wave direction, and RPN combine-back (ADR-0016)
+
+- `doTapeCollect` (`Super+C`, `tape-collect`): reads the system clipboard, appends a `queued`
+  slot to the right end of `tape.json` without stealing `cursor`, and runs background
+  enrichment (`queued -> running -> ready | error`).
+- `doTapeDeposit` (`Super+V`, `tape-deposit`): exports `cursor.enriched` to the system
+  clipboard only when `status === 'ready'` and advances 1 step in `dir` (`fwd` = queue→queue,
+  `rev` = queue→stack). Double-tap (`<= 320 ms`) triggers `doTapeFlip` (`fwd <-> rev`).
+- `doTapeTuple` (`Super+Ctrl+C`, `tape-tuple`): explicitly exports the `(raw, enriched)` pair.
+- `doTapeCombine` (double-tap `Super+C` or `Alt+Super+B`): opens `hud.showCombinePicker`
+  over `[neighbor, cursor]` and creates a linked RPN slot (`parentIds`, `folded`);
+  `doTapeUnfold` (`Alt+Super+Z`) restores the original slots in `O(1)`.
+- **Clipboard boundary (CP-03):** only `tape-deposit` and `tape-tuple` (alongside `copy-top`,
+  `mirror-import`, and HUD `Enter`/`Copiar`) write to the system clipboard.
+
 ---
 
 ## 5. State model
@@ -266,6 +300,28 @@ Config lives in GSettings/dconf (no secrets in the repo). Data lives under
 ```
 
 `enqueue` appends; `dequeue` shifts from the front.
+
+### `tape.json` — Zipper Tape (`schemaVersion: 2`, ADR-0016)
+
+```json
+{
+  "schemaVersion": 2,
+  "left": [],
+  "cursor": {
+    "id": "slot_...",
+    "raw": "...",
+    "enriched": "...",
+    "status": "ready",
+    "ts": 0
+  },
+  "right": [],
+  "dir": "fwd",
+  "maxSlots": 128
+}
+```
+
+`store-io.loadTape` reads `tape.json` and, when absent, migrates `stack.json` via
+`tape-core.migrateStackToTape`. Corrupt `tape.json` degrades safely to `emptyTape()` (CP-07).
 
 ### `history.jsonl` — append-only inference log
 
@@ -363,6 +419,7 @@ No tree/branching UI · no C++/llama.cpp · no providers other than OpenAI-compa
 `/v1/chat/completions` · no audio/voice, embeddings, vector store, or prefix KV-cache.
 
 See [`USER_GUIDE.md`](USER_GUIDE.md) for action behavior,
+[`ZIPPER-TAPE-METHODOLOGY.md`](ZIPPER-TAPE-METHODOLOGY.md) for the formal Zipper Tape / RPN synthesis and traceability matrix,
 [`CONFIGURATION.md`](CONFIGURATION.md) for settings and data formats,
 [`CRITICAL_POINTS.md`](CRITICAL_POINTS.md) for invariants and their tests,
 [`docs/adr/`](adr/README.md) for the decision log,

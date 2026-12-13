@@ -87,6 +87,18 @@ export const COMMAND_KEYS = [
         label: 'Gravar UUID + vetor característico',
         hint: 'sem texto no KV (CP-04)',
     },
+    {
+        key: 'b',
+        mode: 'tape-combine',
+        label: 'Combinar RPN (A ⊕ B)',
+        hint: 'B · seletor binário sobre [vizinho, cursor]',
+    },
+    {
+        key: 'f',
+        mode: 'tape-flip',
+        label: 'Inverter onda da fita (→/←)',
+        hint: 'F · alterna queue→queue e queue→stack',
+    },
 ];
 
 const TEMPLATE_KEYS = ['1', '2', '3', '4', '5'];

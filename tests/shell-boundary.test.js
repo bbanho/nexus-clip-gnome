@@ -125,6 +125,10 @@ test('inference paths never write the system clipboard', () => {
         'doAuditImport',
         'doStatus',
         'doProvenance',
+        'doTapeCollect',
+        'doTapeCombine',
+        'doTapeFlip',
+        'doTapeUnfold',
     ]) {
         assert.doesNotMatch(
             functionBody(source, name),
@@ -134,16 +138,18 @@ test('inference paths never write the system clipboard', () => {
     }
 });
 
-test('only explicit copy-top and mirror-import export to the system clipboard', () => {
+test('only explicit copy-top, mirror-import, tape-deposit and tape-tuple export to the system clipboard', () => {
     const source = read('extension/lib/actions.js');
     assert.match(functionBody(source, 'doCopyTop'), /writeClipboard\s*\(/);
     assert.match(functionBody(source, 'doMirrorImport'), /writeClipboard\s*\(/);
+    assert.match(functionBody(source, 'doTapeDeposit'), /writeClipboard\s*\(/);
+    assert.match(functionBody(source, 'doTapeTuple'), /writeClipboard\s*\(/);
 
     // One definition + one call site in each explicit export action.
-    assert.equal((source.match(/writeClipboard\s*\(/g) ?? []).length, 3);
+    assert.equal((source.match(/writeClipboard\s*\(/g) ?? []).length, 5);
 });
 
-test('only the HUD viewer exports an item; the live panel and status chip do not', () => {
+test('only the HUD viewer exports an item; the live panel, status chip, and combine picker do not', () => {
     const hud = read('extension/lib/hud.js');
     assert.match(
         functionBody(hud, 'showStackView'),
@@ -151,4 +157,21 @@ test('only the HUD viewer exports an item; the live panel and status chip do not
     );
     assert.doesNotMatch(functionBody(hud, 'createLivePanel'), /St\.Clipboard/);
     assert.doesNotMatch(functionBody(hud, 'createStatusChip'), /St\.Clipboard/);
+    assert.doesNotMatch(functionBody(hud, 'showCombinePicker'), /St\.Clipboard/);
+});
+
+test('St.BoxLayout uses `orientation`, never the property removed in GNOME 51', () => {
+    for (const file of SHELL_MODULES) {
+        assert.doesNotMatch(read(file), /\bvertical\s*:/, `${file} uses removed St property "vertical"`);
+    }
+});
+
+test('St.Label uses clutter_text.line_wrap, never direct property', () => {
+    for (const file of SHELL_MODULES) {
+        assert.doesNotMatch(
+            read(file),
+            /(?<!clutter_text)\.line_wrap\b/,
+            `${file} sets line_wrap directly on St actor instead of clutter_text`
+        );
+    }
 });

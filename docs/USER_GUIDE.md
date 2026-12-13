@@ -33,6 +33,8 @@ stack/FIFO depth and the next queued step. Then press **one key**:
 | `M` | Import **and mirror** to the desktop clipboard (explicit opt-in) |
 | `S` | Show a quiet overview: stack / queue / history counts and next step |
 | `U` | Record provenance for the top item (UUID + hash + counters, no text) |
+| `B` | Combine RPN (`A ⊕ B`) over `[neighbor, cursor]` |
+| `F` | Flip tape wave direction (`fwd ↔ rev`) |
 | `1`–`5` | Enqueue one of the first five ready-made prompt templates |
 | `Esc` | Close without doing anything |
 
@@ -53,6 +55,29 @@ While the FIFO has items, a purple badge stays at the top-left of the screen:
 `NEXUS · FILA 15 · PRÓX: Resumir … · pilha 7`. It updates after every enqueue and every
 completed step, and disappears when the queue empties. Disable it in Preferences →
 *Notificações e estado* → *Distintivo da fila* if you find it distracting.
+
+## Zipper Tape (`Super+C` / `Super+V` / `Super+Ctrl+C`, ADR-0016)
+
+For high-throughput queues without asymmetric chords, Nexus Clip provides a single **Zipper
+Tape** (`tape.json`) with background enrichment:
+
+- **`Super+C` (`tape-collect`):** appends the desktop clipboard text to the right end of the
+  tape and starts background enrichment (`queued → running → ready`) without stealing the
+  current cursor.
+- **`Super+V` (`tape-deposit`):** exports the enriched slot under the cursor to the desktop
+  clipboard and advances 1 step in the current wave direction (`▶` FIFO `a'b'` or `◀` LIFO
+  `b'a'`). With 1 slot, it behaves like a direct single-slot flow.
+- **`Super+Ctrl+C` (`tape-tuple`):** explicitly exports the `(raw, enriched)` pair.
+- **Double-tap `Super+V` (`≤ 320 ms`):** flips the wave direction (`fwd ↔ rev`).
+- **Double-tap `Super+C` (`≤ 320 ms`) or `Alt+Super+B`:** opens the RPN combine-back picker
+  (`p` prompt, `d` diff, `m` merge, `s` schema, `g` glossary) over `[neighbor, cursor]`.
+  `Alt+Super+Z` unfolds (`unfold`) the combined slot in `O(1)`.
+- **GNOME `Super+V` binding (opt-in):** GNOME reserves `Super+V` for the notification tray by
+  default. Run `scripts/configure-gnome-super-v.sh` manually if you want to free/bind `Super+V`
+  for Nexus Clip.
+
+See [ADR-0016](adr/0016-zipper-tape-rpn-super-cv.md) and
+[Zipper Tape Methodology](ZIPPER-TAPE-METHODOLOGY.md) for the formal model and traceability.
 
 ## Default shortcuts
 

@@ -30,6 +30,8 @@ export const loadStack = dir => io.loadStack(dir);
 export const saveStack = (dir, state) => io.saveStack(dir, state);
 export const loadFifo = dir => io.loadFifo(dir);
 export const saveFifo = (dir, state) => io.saveFifo(dir, state);
+export const loadTape = dir => io.loadTape(dir);
+export const saveTape = (dir, tape) => io.saveTape(dir, tape);
 export const loadHistory = (dir, options) => io.loadHistory(dir, options);
 export const appendHistory = (dir, node) => io.appendHistory(dir, node);
 export const clearHistory = dir => io.clearHistory(dir);

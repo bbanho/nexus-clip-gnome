@@ -155,31 +155,32 @@ test('copy-top does not require a prompt', () => {
     assert.equal(errors.length, 0);
 });
 
-test('defaultShortcuts binds the five core actions and leaves the rest unbound', () => {
+test('defaultShortcuts binds symmetrical Super+C/V/Ctrl+C and leaves legacy/extra modes unbound', () => {
     const list = defaultShortcuts();
     assert.deepEqual(
         registrationList(list).map(item => [item.mode, item.accel]),
         [
-            ['push-process', '<Alt><Super>c'],
-            ['process', '<Alt><Super>v'],
-            ['copy-top', '<Alt><Super>x'],
+            ['tape-collect', '<Super>c'],
+            ['tape-deposit', '<Super>v'],
+            ['tape-tuple', '<Control><Super>c'],
+            ['tape-combine', '<Alt><Super>b'],
+            ['tape-unfold', '<Alt><Super>z'],
             ['history', '<Alt><Super>h'],
-            ['pop', '<Alt><Super>z'],
         ]
     );
-    // import / enqueue / run-next / drain are available but unbound.
     const unbound = list.filter(item => !item.accel).map(item => item.mode);
-    assert.deepEqual(unbound, ['import', 'enqueue', 'run-next', 'drain']);
+    assert.deepEqual(unbound, ['copy-top', 'import', 'enqueue', 'run-next', 'drain']);
     assert.ok(list.length <= MAX_SHORTCUTS);
 });
 
-test('direct defaults and command bar share the same C/V/X mnemonics', () => {
+test('direct defaults and command bar share the same C/V mnemonics', () => {
     const direct = new Map(registrationList(defaultShortcuts()).map(item => [item.mode, item.accel]));
     const bar = new Map(COMMAND_KEYS.map(item => [item.mode, item.key]));
-    for (const mode of ['push-process', 'process', 'copy-top']) {
-        assert.match(direct.get(mode), /^<Alt><Super>\w$/);
-        assert.equal(direct.get(mode).slice(-1), bar.get(mode), `${mode} mnemonic diverged`);
-    }
+    assert.equal(direct.get('tape-collect'), '<Super>c');
+    assert.equal(direct.get('tape-deposit'), '<Super>v');
+    assert.equal(bar.get('push-process'), 'c');
+    assert.equal(bar.get('process'), 'v');
+    assert.equal(bar.get('copy-top'), 'x');
 });
 
 test('import and history modes do not require a prompt', () => {

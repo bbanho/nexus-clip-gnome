@@ -7,6 +7,12 @@
 export const MAX_SHORTCUTS = 12;
 
 export const MODES = [
+    'tape-collect',
+    'tape-deposit',
+    'tape-tuple',
+    'tape-combine',
+    'tape-flip',
+    'tape-unfold',
     'push-process',
     'process',
     'copy-top',
@@ -26,6 +32,12 @@ export const MODES = [
 // Keep these short: they render inside a narrow ComboRow popup, where long
 // labels get ellipsized and the action becomes unreadable.
 export const MODE_LABELS = {
+    'tape-collect': 'Fita: coletar + enriquecer',
+    'tape-deposit': 'Fita: depositar próximo',
+    'tape-tuple': 'Fita: exportar tupla (a,a\')',
+    'tape-combine': 'Fita: combinar RPN (A⊕B)',
+    'tape-flip': 'Fita: inverter onda (→/←)',
+    'tape-unfold': 'Fita: desfazer dobra',
     'push-process': 'Coletar + processar',
     'process': 'Escrever topo (IA)',
     'copy-top': 'Mover topo → sistema',
@@ -45,11 +57,11 @@ export const MODE_LABELS = {
 const MODE_SET = new Set(MODES);
 
 // Modes that *use* a prompt (the editor stays visible in prefs)…
-const PROMPT_MODES = new Set(['push-process', 'process', 'enqueue']);
-// …but only `enqueue` cannot work without one. `push-process`/`process` may
+const PROMPT_MODES = new Set(['tape-collect', 'push-process', 'process', 'enqueue']);
+// …but only `enqueue` cannot work without one. `tape-collect`/`push-process`/`process` may
 // borrow the next prompt from the FIFO, which is the default flow now.
 const REQUIRED_PROMPT_MODES = new Set(['enqueue']);
-const QUEUE_PROMPT_MODES = new Set(['push-process', 'process']);
+const QUEUE_PROMPT_MODES = new Set(['tape-collect', 'push-process', 'process']);
 
 export const DEFAULT_PROMPT =
     'Corrija o português, mantendo o sentido e o tom.';
@@ -255,10 +267,13 @@ export function validateShortcuts(list, compositions = []) {
                 });
             }
             if (GNOME_RESERVED.includes(shortcut.accel)) {
+                const extra = shortcut.accel === '<Super>v'
+                    ? ' (use scripts/configure-gnome-super-v.sh --apply para liberar)'
+                    : '';
                 warnings.push({
                     index,
                     field: 'accel',
-                    message: 'Combinação reservada pelo GNOME',
+                    message: `Combinação reservada pelo GNOME${extra}`,
                 });
             }
             const previous = byAccel.get(shortcut.accel);
@@ -302,26 +317,38 @@ export function validateShortcuts(list, compositions = []) {
 export function defaultShortcuts() {
     return [
         {
-            id: 'sc_default_push_process',
-            label: 'Coletar clipboard + processar',
-            accel: '<Alt><Super>c',
-            mode: 'push-process',
-            // Empty on purpose: the prompt comes from the FIFO. Set one here
-            // only if this shortcut should always run a fixed prompt.
+            id: 'sc_default_tape_collect',
+            label: 'Fita: coletar + enriquecer (2× RPN)',
+            accel: '<Super>c',
+            mode: 'tape-collect',
             prompt: '',
         },
         {
-            id: 'sc_default_process',
-            label: 'Escrever/processar topo',
-            accel: '<Alt><Super>v',
-            mode: 'process',
+            id: 'sc_default_tape_deposit',
+            label: 'Fita: depositar próximo (2× inverte onda)',
+            accel: '<Super>v',
+            mode: 'tape-deposit',
             prompt: '',
         },
         {
-            id: 'sc_default_copy_top',
-            label: 'Mover topo para o sistema (exportar)',
-            accel: '<Alt><Super>x',
-            mode: 'copy-top',
+            id: 'sc_default_tape_tuple',
+            label: 'Fita: exportar tupla (cru, enriquecido)',
+            accel: '<Control><Super>c',
+            mode: 'tape-tuple',
+            prompt: '',
+        },
+        {
+            id: 'sc_default_tape_combine',
+            label: 'Fita: combinar RPN (A ⊕ B)',
+            accel: '<Alt><Super>b',
+            mode: 'tape-combine',
+            prompt: '',
+        },
+        {
+            id: 'sc_default_tape_unfold',
+            label: 'Fita: desfazer dobra',
+            accel: '<Alt><Super>z',
+            mode: 'tape-unfold',
             prompt: '',
         },
         {
@@ -331,14 +358,14 @@ export function defaultShortcuts() {
             mode: 'history',
             prompt: '',
         },
+        // Available but unbound: capture a key in prefs only if you use them.
         {
-            id: 'sc_default_pop',
-            label: 'Desfazer (voltar um item)',
-            accel: '<Alt><Super>z',
-            mode: 'pop',
+            id: 'sc_default_copy_top',
+            label: 'Mover topo para o sistema (legado)',
+            accel: '',
+            mode: 'copy-top',
             prompt: '',
         },
-        // Available but unbound: capture a key in prefs only if you use them.
         {
             id: 'sc_default_import',
             label: 'Importar sem processar',

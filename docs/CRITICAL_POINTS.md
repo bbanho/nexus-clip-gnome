@@ -8,7 +8,7 @@ automated test where possible; UI-only behavior is marked as manual/E2E.
 |----|----------------|----------------|------|
 | CP-01 | Shell-process modules never import/instantiate GTK, Adw, or Node builtins | A `Gtk.Window` inside the compositor deadlocks Wayland (the old Super+X freeze) | `tests/shell-boundary.test.js` + `rules/no-gtk-in-shell.yml`, `rules/no-node-builtin-in-gjs.yml` |
 | CP-02 | Inference paths never write the system clipboard | Nexus must not clobber the user's clipboard or create feedback loops | `tests/shell-boundary.test.js` (static) + E2E |
-| CP-03 | Only explicit export paths write the system clipboard | `copy-top`, the opt-in `mirror-import`, and the HUD `Enter`/`Copiar` are the only exports | `tests/shell-boundary.test.js` + `rules/clipboard-write-outside-boundary.yml` |
+| CP-03 | Only explicit export paths write the system clipboard | `copy-top`, `mirror-import`, `tape-deposit`, `tape-tuple`, and the HUD `Enter`/`Copiar` are the only exports | `tests/shell-boundary.test.js` + `rules/clipboard-write-outside-boundary.yml` |
 | CP-04 | Every registered accelerator is structurally valid | An accel with no key (`<Alt><Super>`) is silently unusable or a conflict | `tests/shortcuts.test.js` |
 | CP-05 | Duplicate/empty accelerators never reach `addKeybinding` | Duplicate grabs make behavior order-dependent | `tests/shortcuts.test.js` |
 | CP-06 | Result nodes are new nodes with `kind=result` and `parentId` | Chaining/undo depend on it; results must never be deduplicated | `tests/store-core.test.js` |

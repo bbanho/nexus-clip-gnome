@@ -87,7 +87,7 @@ export function createStatusChip({ text = '', seconds = 4 } = {}) {
         return { close() {} };
 
     const chip = new St.BoxLayout({
-        vertical: false,
+        orientation: Clutter.Orientation.HORIZONTAL,
         reactive: false,
         can_focus: false,
         style:
@@ -187,7 +187,7 @@ export function showStackView({
     const width = Math.min(860, Math.max(460, Math.floor(monitor.width * 0.66)));
     const height = Math.min(620, Math.max(360, Math.floor(monitor.height * 0.66)));
 
-    const panel = new St.BoxLayout({ vertical: true, spacing: 10, style: PANEL_STYLE });
+    const panel = new St.BoxLayout({ orientation: Clutter.Orientation.VERTICAL, spacing: 10, style: PANEL_STYLE });
     panel.set_size(width, height);
     const centered = new St.Bin({
         x_align: Clutter.ActorAlign.CENTER,
@@ -197,7 +197,7 @@ export function showStackView({
     overlay.add_child(centered);
 
     // Header: title + last operation status.
-    const header = new St.BoxLayout({ vertical: false, spacing: 12 });
+    const header = new St.BoxLayout({ orientation: Clutter.Orientation.HORIZONTAL, spacing: 12 });
     const title = new St.Label({
         text: 'Nexus Clip',
         style: 'color: #e8e8f4; font-size: 15px; font-weight: bold;',
@@ -213,7 +213,7 @@ export function showStackView({
     panel.add_child(header);
 
     // Tab bar.
-    const tabBar = new St.BoxLayout({ vertical: false, spacing: 6 });
+    const tabBar = new St.BoxLayout({ orientation: Clutter.Orientation.HORIZONTAL, spacing: 6 });
     panel.add_child(tabBar);
     const tabButtons = new Map();
     for (const t of TABS) {
@@ -255,14 +255,14 @@ export function showStackView({
         y_expand: true,
     });
     panel.add_child(scroll);
-    const list = new St.BoxLayout({ vertical: true, spacing: 4 });
+    const list = new St.BoxLayout({ orientation: Clutter.Orientation.VERTICAL, spacing: 4 });
     scroll.set_child(list);
 
     // Footer: hint + contextual actions.
-    const footer = new St.BoxLayout({ vertical: false, spacing: 8 });
+    const footer = new St.BoxLayout({ orientation: Clutter.Orientation.HORIZONTAL, spacing: 8 });
     const hint = new St.Label({ text: '', style: DIM_STYLE, x_expand: true });
     footer.add_child(hint);
-    const actions = new St.BoxLayout({ vertical: false, spacing: 6 });
+    const actions = new St.BoxLayout({ orientation: Clutter.Orientation.HORIZONTAL, spacing: 6 });
     footer.add_child(actions);
     panel.add_child(footer);
 
@@ -378,7 +378,7 @@ export function showStackView({
         }
         built.forEach((row, index) => {
             const actor = new St.BoxLayout({
-                vertical: true,
+                orientation: Clutter.Orientation.VERTICAL,
                 spacing: 2,
                 reactive: true,
                 style: ROW_STYLE,
@@ -388,8 +388,8 @@ export function showStackView({
                 text: row.sub,
                 style: 'color: inherit; font-size: 12px;',
                 x_expand: true,
-                line_wrap: true,
             });
+            body.clutter_text.line_wrap = true;
             actor.add_child(head);
             actor.add_child(body);
             actor.connect('button-press-event', () => {
@@ -603,7 +603,7 @@ export function createLivePanel({ title = 'Nexus Clip' } = {}) {
     const width = 460;
     const height = 220;
     const panel = new St.BoxLayout({
-        vertical: true,
+        orientation: Clutter.Orientation.VERTICAL,
         reactive: false,
         can_focus: false,
         spacing: 6,
@@ -635,8 +635,8 @@ export function createLivePanel({ title = 'Nexus Clip' } = {}) {
     const label = new St.Label({
         text: '',
         style: 'color: #dfe4f2; font-family: monospace; font-size: 12px;',
-        line_wrap: true,
     });
+    label.clutter_text.line_wrap = true;
     label.set_width(width - 30);
     scroll.set_child(label);
 
@@ -688,7 +688,7 @@ export function getQueueBadge() {
 
     const width = Math.min(620, Math.max(280, Math.floor(monitor.width * 0.4)));
     const badge = new St.BoxLayout({
-        vertical: false,
+        orientation: Clutter.Orientation.HORIZONTAL,
         reactive: false,
         can_focus: false,
         visible: false,
@@ -700,8 +700,8 @@ export function getQueueBadge() {
         text: '',
         style: 'color: #f0dcff; font-size: 12px; font-weight: bold;',
         x_expand: true,
-        line_wrap: true,
     });
+    label.clutter_text.line_wrap = true;
     badge.add_child(label);
     badge.set_width(width);
     // Top-left, below the panel: avoids the GNOME clock/notification area and
@@ -763,7 +763,7 @@ export function showCommandBar({
 
     const width = Math.min(600, Math.max(360, Math.floor(monitor.width * 0.5)));
     const panel = new St.BoxLayout({
-        vertical: true,
+        orientation: Clutter.Orientation.VERTICAL,
         spacing: 8,
         style:
             'background-color: #191926; border: 1px solid #a06bd8; ' +
@@ -787,13 +787,14 @@ export function showCommandBar({
         style: 'color: #f0c8ff; font-size: 12px;',
     }));
     const next = fifo?.items?.[0];
-    panel.add_child(new St.Label({
+    const nextLabel = new St.Label({
         text: next
             ? `PRÓXIMO: ${preview(next.label || next.prompt, 68)}`
             : 'FILA VAZIA · 1–5 enfileira um modelo de prompt',
         style: DIM_STYLE,
-        line_wrap: true,
-    }));
+    });
+    nextLabel.clutter_text.line_wrap = true;
+    panel.add_child(nextLabel);
 
     const scroll = new St.ScrollView({
         hscrollbar_policy: St.PolicyType.NEVER,
@@ -802,25 +803,26 @@ export function showCommandBar({
         y_expand: true,
     });
     panel.add_child(scroll);
-    const list = new St.BoxLayout({ vertical: true, spacing: 3 });
+    const list = new St.BoxLayout({ orientation: Clutter.Orientation.VERTICAL, spacing: 3 });
     scroll.set_child(list);
 
     function addRow(key, text, dim = false) {
-        const row = new St.BoxLayout({ vertical: false, spacing: 10 });
+        const row = new St.BoxLayout({ orientation: Clutter.Orientation.HORIZONTAL, spacing: 10 });
         row.add_child(new St.Label({
             text: key.toUpperCase(),
             style:
                 'color: #c89bff; font-family: monospace; font-size: 13px; ' +
                 'font-weight: bold; min-width: 28px;',
         }));
-        row.add_child(new St.Label({
+        const textLabel = new St.Label({
             text,
             style: dim
                 ? DIM_STYLE
                 : 'color: #dfe4f2; font-size: 12px;',
             x_expand: true,
-            line_wrap: true,
-        }));
+        });
+        textLabel.clutter_text.line_wrap = true;
+        row.add_child(textLabel);
         list.add_child(row);
     }
 
@@ -867,4 +869,116 @@ export function showCommandBar({
     global.stage.set_key_focus(overlay);
     commandBar = { close };
     return commandBar;
+}
+
+export function showCombinePicker({
+    leftSlot,
+    cursorSlot,
+    ops = [],
+    keepPair: initialKeepPair = false,
+    onSelect,
+    onClose,
+} = {}) {
+    const monitor = primaryMonitor();
+    if (!monitor || ops.length === 0)
+        return { close() {} };
+
+    let index = 0;
+    let keepPair = Boolean(initialKeepPair);
+
+    const overlay = new St.BoxLayout({
+        orientation: Clutter.Orientation.VERTICAL,
+        reactive: true,
+        can_focus: true,
+        style: PANEL_STYLE,
+    });
+
+    const leftPreview = preview(leftSlot?.enriched || leftSlot?.raw || '', 24);
+    const curPreview = preview(cursorSlot?.enriched || cursorSlot?.raw || '', 24);
+
+    const title = new St.Label({
+        text: '',
+        style: 'color: #ffffff; font-size: 14px; font-weight: bold;',
+    });
+    const hint = new St.Label({
+        text: 'scroll/←→ troca · p/d/m/s/g escolhe · Tab mantém par · Enter aplica · Esc fecha',
+        style: DIM_STYLE,
+    });
+    overlay.add_child(title);
+    overlay.add_child(hint);
+
+    const render = () => {
+        const op = ops[index] ?? ops[0];
+        const modeTag = keepPair ? 'par' : 'dobrar';
+        title.set_text(`${leftPreview}  ◀[op:${op.id} (${op.key}) · ${modeTag}]─  ${curPreview}`);
+    };
+    render();
+
+    Main.uiGroup.add_child(overlay);
+    openOverlays.add(overlay);
+    const width = Math.min(720, Math.max(420, Math.floor(monitor.width * 0.48)));
+    overlay.set_width(width);
+    overlay.set_position(
+        monitor.x + Math.floor((monitor.width - width) / 2),
+        monitor.y + Math.floor(monitor.height * 0.22)
+    );
+
+    let closed = false;
+    const close = () => {
+        if (closed)
+            return;
+        closed = true;
+        closeOverlay(overlay, onClose);
+    };
+
+    overlay.connect('scroll-event', (_actor, event) => {
+        const dir = event.get_scroll_direction();
+        if (dir === Clutter.ScrollDirection.UP)
+            index = (index - 1 + ops.length) % ops.length;
+        else if (dir === Clutter.ScrollDirection.DOWN)
+            index = (index + 1) % ops.length;
+        render();
+        return Clutter.EVENT_STOP;
+    });
+
+    overlay.connect('key-press-event', (_actor, event) => {
+        const symbol = event.get_key_symbol();
+        if (symbol === Clutter.KEY_Escape) {
+            close();
+            return Clutter.EVENT_STOP;
+        }
+        if (symbol === Clutter.KEY_Left || symbol === Clutter.KEY_Up) {
+            index = (index - 1 + ops.length) % ops.length;
+            render();
+            return Clutter.EVENT_STOP;
+        }
+        if (symbol === Clutter.KEY_Right || symbol === Clutter.KEY_Down) {
+            index = (index + 1) % ops.length;
+            render();
+            return Clutter.EVENT_STOP;
+        }
+        if (symbol === Clutter.KEY_Tab || symbol === Clutter.KEY_ISO_Left_Tab) {
+            keepPair = !keepPair;
+            render();
+            return Clutter.EVENT_STOP;
+        }
+        if (symbol === Clutter.KEY_Return || symbol === Clutter.KEY_KP_Enter) {
+            const chosen = ops[index];
+            close();
+            onSelect?.(chosen, { keepPair });
+            return Clutter.EVENT_STOP;
+        }
+        const char = String.fromCharCode(symbol).toLowerCase();
+        const foundIndex = ops.findIndex(op => op.key === char);
+        if (foundIndex !== -1) {
+            const chosen = ops[foundIndex];
+            close();
+            onSelect?.(chosen, { keepPair });
+            return Clutter.EVENT_STOP;
+        }
+        return Clutter.EVENT_PROPAGATE;
+    });
+
+    global.stage.set_key_focus(overlay);
+    return { close };
 }
