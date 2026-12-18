@@ -643,7 +643,7 @@ export function createLivePanel({ title = 'Nexus Clip' } = {}) {
     let closed = false;
 
     function scrollToBottom() {
-        const adjustment = scroll.vscroll?.adjustment;
+        const adjustment = scroll.vadjustment ?? scroll.vscroll?.adjustment;
         if (adjustment)
             adjustment.value = Math.max(0, adjustment.upper - adjustment.page_size);
     }
@@ -709,18 +709,19 @@ export function getQueueBadge() {
     badge.set_position(monitor.x + 24, monitor.y + 42);
     Main.uiGroup.add_child(badge);
 
-    queueBadge = {
+    const handle = {
         update({ text = '' } = {}) {
             label.set_text(String(text ?? ''));
             badge.visible = !!label.get_text();
         },
         close() {
-            if (queueBadge && queueBadge.close === this)
+            if (queueBadge === handle)
                 queueBadge = null;
             badge.destroy();
         },
     };
-    return queueBadge;
+    queueBadge = handle;
+    return handle;
 }
 
 let commandBar = null;

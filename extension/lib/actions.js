@@ -138,14 +138,6 @@ export function createActions({ settings }) {
     // soon as work is queued and updates after every state change, so a
     // backlog of 15 steps is felt instead of discovered by accident.
     function syncQueueBadge({ running = false } = {}) {
-        if (shortcut.mode === 'tape-collect' && chord.tap('tape-collect').kind === 'double') {
-            const tape = store.loadTape();
-            if (tape.cursor && tape.left.length > 0) {
-                doTapeCombine();
-                return;
-            }
-        }
-
         const ui = readUiConfig(settings);
         if (!ui.queueBadge) {
             queueBadge?.close();
@@ -179,14 +171,6 @@ export function createActions({ settings }) {
         if (destroyed)
             return;
         lastStatus = message;
-        if (shortcut.mode === 'tape-collect' && chord.tap('tape-collect').kind === 'double') {
-            const tape = store.loadTape();
-            if (tape.cursor && tape.left.length > 0) {
-                doTapeCombine();
-                return;
-            }
-        }
-
         const ui = readUiConfig(settings);
         if (ui.statusChip)
             createStatusChip({ text: message, seconds: ui.statusSeconds });
@@ -208,14 +192,6 @@ export function createActions({ settings }) {
     }
 
     function hudData() {
-        if (shortcut.mode === 'tape-collect' && chord.tap('tape-collect').kind === 'double') {
-            const tape = store.loadTape();
-            if (tape.cursor && tape.left.length > 0) {
-                doTapeCombine();
-                return;
-            }
-        }
-
         const ui = readUiConfig(settings);
         return {
             stack: store.loadStack(),
@@ -742,10 +718,11 @@ export function createActions({ settings }) {
         const stack = store.push(store.loadStack(), text);
         store.saveStack(null, stack);
 
-        const resolved = resolvePrompt(shortcut);
-        if (resolved.error) {
+        const resolved = sessionPrompt(shortcut);
+        if (!resolved.prompt) {
             const readyTape = setSlotResult(nextTape, slot.id, text);
             store.saveTape(null, readyTape);
+            syncQueueBadge();
             const win = visibleWindow(readyTape).text;
             success('Fita · coletado (sem prompt)', win || preview(text));
             return;
@@ -756,31 +733,40 @@ export function createActions({ settings }) {
         report('info', visibleWindow(store.loadTape()).text || 'Enriquecendo…');
 
         try {
-            const { answer, cached } = await callModel({
+            const { output, cached } = await inferCached({
                 prompt: resolved.prompt,
                 input: text,
+                label: shortcut.label,
             });
-            const updated = setSlotResult(store.loadTape(), slot.id, answer, {
+            if (!output) {
+                store.saveTape(null, markSlotError(store.loadTape(), slot.id, 'Resposta vazia'));
+                fail('Resposta vazia');
+                return;
+            }
+            const updated = setSlotResult(store.loadTape(), slot.id, output, {
                 prompt: resolved.prompt,
             });
             store.saveTape(null, updated);
-            const res = store.pushResult(store.loadStack(), answer, {
+            const res = store.pushResult(store.loadStack(), output, {
                 parentId: stack.items[0]?.id ?? null,
                 prompt: resolved.prompt,
             });
             store.saveStack(null, res.state);
-            consumeQueueIfNeeded(resolved);
-            recordStep({
-                mode: 'tape-collect',
+            consumeSessionPrompt(resolved);
+            store.appendHistory(null, {
+                id: res.node.id,
+                parentId: stack.items[0]?.id ?? null,
+                text: output,
+                ts: Date.now(),
                 prompt: resolved.prompt,
-                input: text,
-                output: answer,
+                mode: shortcut.mode,
+                label: shortcut.label,
                 cached,
-                nodeId: res.node?.id ?? null,
             });
+            syncQueueBadge();
             success(
                 cached ? 'Fita · pronto (cache)' : 'Fita · pronto',
-                visibleWindow(updated).text || preview(answer)
+                visibleWindow(updated).text || preview(output)
             );
         } catch (error) {
             store.saveTape(null, markSlotError(store.loadTape(), slot.id, friendlyError(error)));
@@ -868,17 +854,41 @@ export function createActions({ settings }) {
                 const payload = composeOpPayload(op.id, combined.leftSlot, combined.cursorSlot);
                 inferenceQueue
                     .enqueue(async () => {
-                        const { answer, cached } = await callModel({
+                        const { output, cached } = await inferCached({
                             prompt: payload.prompt,
                             input: payload.input,
+                            label: `RPN ${op.id}`,
                         });
-                        const done = setSlotResult(store.loadTape(), combined.slot.id, answer, {
+                        if (!output) {
+                            store.saveTape(
+                                null,
+                                markSlotError(store.loadTape(), combined.slot.id, 'Resposta vazia')
+                            );
+                            fail('Resposta vazia');
+                            return;
+                        }
+                        const done = setSlotResult(store.loadTape(), combined.slot.id, output, {
                             prompt: payload.prompt,
                         });
                         store.saveTape(null, done);
+                        const res = store.pushResult(store.loadStack(), output, {
+                            parentId: combined.cursorSlot?.id ?? null,
+                            prompt: payload.prompt,
+                        });
+                        store.saveStack(null, res.state);
+                        store.appendHistory(null, {
+                            id: res.node.id,
+                            parentId: combined.cursorSlot?.id ?? null,
+                            text: output,
+                            ts: Date.now(),
+                            prompt: payload.prompt,
+                            mode: 'tape-combine',
+                            label: `RPN ${op.id}`,
+                            cached,
+                        });
                         success(
                             cached ? `RPN ${op.id} (cache)` : `RPN ${op.id}`,
-                            visibleWindow(done).text || preview(answer)
+                            visibleWindow(done).text || preview(output)
                         );
                     })
                     .catch(error => {
@@ -888,7 +898,11 @@ export function createActions({ settings }) {
                         );
                         fail(friendlyError(error));
                     })
-                    .finally(() => syncQueueBadge());
+                    .finally(() => {
+                        activeCancellable = null;
+                        closeLivePanel();
+                        syncQueueBadge();
+                    });
             },
             onClose: () => {
                 combinePicker = null;
@@ -972,6 +986,12 @@ export function createActions({ settings }) {
                 return;
             }
         }
+        if (shortcut.mode === 'tape-deposit' && chord.tap('tape-deposit').kind === 'double') {
+            doTapeFlip();
+            return;
+        }
+        if (shortcut.mode !== 'tape-collect' && shortcut.mode !== 'tape-deposit')
+            chord.reset();
 
         const ui = readUiConfig(settings);
         if (INFERENCE_MODES.has(shortcut.mode) && ui.queueAuto) {
@@ -1079,6 +1099,10 @@ export function createActions({ settings }) {
         if (commandBar) {
             commandBar.close();
             commandBar = null;
+        }
+        if (combinePicker) {
+            combinePicker.close();
+            combinePicker = null;
         }
         if (queueBadge) {
             queueBadge.close();
