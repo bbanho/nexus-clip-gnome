@@ -2,17 +2,27 @@ import Soup from 'gi://Soup?version=3.0';
 import GLib from 'gi://GLib';
 
 import { buildPayload, parseCompletion } from './v1core.js';
+import {
+    gatewayHealthUrl,
+    gatewayModelsUrl,
+    parseHealthResponse,
+    parseModelsResponse,
+} from './gateway-core.js';
 import { createSseParser, createUtf8Decoder } from './sse.js';
+
+const CLIENT_HEADER = 'nexus-clip';
+let sharedSession = null;
 
 function bodyBytes(payload) {
     return new GLib.Bytes(new TextEncoder().encode(JSON.stringify(payload)));
 }
 
-function createSession(timeoutSeconds) {
-    const session = new Soup.Session();
+function getSession(timeoutSeconds) {
+    if (!sharedSession)
+        sharedSession = new Soup.Session();
     if (timeoutSeconds > 0)
-        session.timeout = timeoutSeconds;
-    return session;
+        sharedSession.timeout = timeoutSeconds;
+    return sharedSession;
 }
 
 function statusText(message) {
@@ -39,10 +49,11 @@ export async function chat({
     cancellable = null,
     timeoutSeconds = 0,
 }) {
-    const session = createSession(timeoutSeconds);
+    const session = getSession(timeoutSeconds);
     const message = Soup.Message.new('POST', endpoint);
     message.request_headers.append('Content-Type', 'application/json');
     message.request_headers.append('Authorization', 'Bearer ' + apiKey);
+    message.request_headers.append('X-Nexus-Client', CLIENT_HEADER);
     const payload = buildPayload({ model, messages, stream: false });
     message.set_request_body_from_bytes('application/json', bodyBytes(payload));
 
@@ -89,10 +100,11 @@ export async function stream({
     cancellable = null,
     timeoutSeconds = 0,
 }) {
-    const session = createSession(timeoutSeconds);
+    const session = getSession(timeoutSeconds);
     const message = Soup.Message.new('POST', endpoint);
     message.request_headers.append('Content-Type', 'application/json');
     message.request_headers.append('Authorization', 'Bearer ' + apiKey);
+    message.request_headers.append('X-Nexus-Client', CLIENT_HEADER);
     message.request_headers.append('Accept', 'text/event-stream');
     const payload = buildPayload({ model, messages, stream: true });
     message.set_request_body_from_bytes('application/json', bodyBytes(payload));
@@ -207,4 +219,58 @@ export async function stream({
             }
         );
     });
+}
+
+async function getJsonOrText({ url, apiKey = '', timeoutSeconds = 5, cancellable = null }) {
+    const session = getSession(timeoutSeconds);
+    const message = Soup.Message.new('GET', url);
+    if (!message)
+        throw new Error(`URL inválida: ${url}`);
+    message.request_headers.append('X-Nexus-Client', CLIENT_HEADER);
+    if (apiKey)
+        message.request_headers.append('Authorization', 'Bearer ' + apiKey);
+
+    const bytes = await new Promise((resolve, reject) => {
+        session.send_and_read_async(
+            message,
+            GLib.PRIORITY_DEFAULT,
+            cancellable,
+            (sender, result) => {
+                try {
+                    resolve(sender.send_and_read_finish(result));
+                } catch (error) {
+                    reject(error);
+                }
+            }
+        );
+    });
+
+    const text = new TextDecoder().decode(bytes.get_data());
+    return { status: message.get_status(), text, statusLabel: statusText(message) };
+}
+
+/** Probe `GET /health` on the configured nexus-gateway host. */
+export async function probeGatewayHealth({ endpoint, timeoutSeconds = 5, cancellable = null } = {}) {
+    const url = gatewayHealthUrl(endpoint);
+    const { status, text } = await getJsonOrText({ url, timeoutSeconds, cancellable });
+    return { ...parseHealthResponse(status, text), url };
+}
+
+/** Fetch live model IDs from `GET /v1/models` on the configured nexus-gateway. */
+export async function fetchGatewayModels({
+    endpoint,
+    apiKey = '',
+    timeoutSeconds = 5,
+    cancellable = null,
+} = {}) {
+    const url = gatewayModelsUrl(endpoint);
+    const { status, text, statusLabel } = await getJsonOrText({
+        url,
+        apiKey,
+        timeoutSeconds,
+        cancellable,
+    });
+    if (status !== 200)
+        throw new Error(`${statusLabel}${text ? ` — ${errorPreview(text)}` : ''}`);
+    return parseModelsResponse(text);
 }

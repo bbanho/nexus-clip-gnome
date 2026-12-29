@@ -97,6 +97,20 @@
       <default>false</default>
       <summary>Stream responses</summary>
     </key>
+    <key name="local-cache" type="b">
+      <default>false</default>
+      <summary>Keep a local in-memory cache in GNOME Shell (disable to delegate L2 caching to nexus-gateway)</summary>
+    </key>
+
+    <!-- LED feedback integration (led-vibe-engine local REST API). -->
+    <key name="led-enabled" type="b">
+      <default>true</default>
+      <summary>Send inference/error pings to led-vibe-engine</summary>
+    </key>
+    <key name="led-endpoint" type="s">
+      <default>'http://127.0.0.1:8080/api/v1/ping'</default>
+      <summary>Local REST endpoint for led-vibe-engine pings</summary>
+    </key>
 
     <!-- Feedback policy. Successes go to a transient status chip; system
          notifications fire only per `notify-level` (default: errors only). -->

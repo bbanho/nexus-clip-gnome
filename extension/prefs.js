@@ -22,6 +22,7 @@ import {
     NOTIFY_LEVEL_LABELS,
     normalizeNotifyLevel,
 } from './lib/notify-policy.js';
+import { fetchGatewayModels, probeGatewayHealth } from './lib/v1client.js';
 import * as store from './lib/store.js';
 
 const MOD_MASK =
@@ -119,6 +120,68 @@ export default class NexusClipPreferences extends ExtensionPreferences {
         });
         this._settings.bind('stream', streamRow, 'active', 0);
         group.add(streamRow);
+
+        const localCacheRow = new Adw.SwitchRow({
+            title: 'Cache local na sessão',
+            subtitle: 'Desative para enviar sempre ao nexus-gateway (usa o cache L2 do gateway)',
+        });
+        this._settings.bind('local-cache', localCacheRow, 'active', 0);
+        group.add(localCacheRow);
+
+        const gatewayRow = new Adw.ActionRow({
+            title: 'Gateway (saúde e catálogo)',
+            subtitle: 'Clique em Testar para verificar /health e carregar /v1/models',
+        });
+        const probeBtn = new Gtk.Button({
+            label: 'Testar',
+            valign: Gtk.Align.CENTER,
+        });
+        const modelsCombo = new Gtk.ComboBoxText({
+            valign: Gtk.Align.CENTER,
+            visible: false,
+        });
+        let loadedModels = [];
+        modelsCombo.connect('changed', () => {
+            const idx = modelsCombo.get_active();
+            if (idx >= 0 && idx < loadedModels.length) {
+                const chosen = loadedModels[idx];
+                modelRow.set_text(chosen);
+                this._settings.set_string('model-name', chosen);
+            }
+        });
+        probeBtn.connect('clicked', () => {
+            probeBtn.set_sensitive(false);
+            gatewayRow.set_subtitle('Verificando gateway…');
+            const endpoint = this._settings.get_string('api-endpoint');
+            const apiKey = this._settings.get_string('api-key');
+            Promise.all([
+                probeGatewayHealth({ endpoint, timeoutSeconds: 5 }),
+                fetchGatewayModels({ endpoint, apiKey, timeoutSeconds: 5 }).catch(() => []),
+            ])
+                .then(([health, models]) => {
+                    loadedModels = models;
+                    modelsCombo.remove_all();
+                    for (const id of models)
+                        modelsCombo.append_text(id);
+                    modelsCombo.set_visible(models.length > 0);
+                    const currentModel = this._settings.get_string('model-name');
+                    const currentIdx = models.indexOf(currentModel);
+                    if (currentIdx >= 0)
+                        modelsCombo.set_active(currentIdx);
+                    const state = health.ok ? `Online (${health.detail})` : `Erro (${health.detail})`;
+                    gatewayRow.set_subtitle(`${state} · ${models.length} modelo(s)`);
+                })
+                .catch(error => {
+                    modelsCombo.set_visible(false);
+                    gatewayRow.set_subtitle(`Offline — ${error?.message ?? error}`);
+                })
+                .finally(() => {
+                    probeBtn.set_sensitive(true);
+                });
+        });
+        gatewayRow.add_suffix(modelsCombo);
+        gatewayRow.add_suffix(probeBtn);
+        group.add(gatewayRow);
 
         const timeoutAdjustment = new Gtk.Adjustment({
             lower: 5,
@@ -601,6 +664,22 @@ export default class NexusClipPreferences extends ExtensionPreferences {
         });
         this._settings.bind('queue-auto', autoRow, 'active', 0);
         group.add(autoRow);
+
+        const ledRow = new Adw.SwitchRow({
+            title: 'Feedback LED (led-vibe-engine)',
+            subtitle: 'Pisca verde em inferência concluída, ciano em cache e vermelho em erro',
+        });
+        this._settings.bind('led-enabled', ledRow, 'active', 0);
+        group.add(ledRow);
+
+        const ledEndpointRow = new Adw.EntryRow({
+            title: 'Endpoint LED',
+            text: this._settings.get_string('led-endpoint'),
+        });
+        group.add(ledEndpointRow);
+        ledEndpointRow.connect('notify::text', row => {
+            this._settings.set_string('led-endpoint', row.get_text());
+        });
 
         const secondsRow = new Adw.SpinRow({
             title: 'Duração do estado (segundos)',

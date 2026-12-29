@@ -45,6 +45,15 @@ export function readApiConfig(settings) {
         apiKey: settings.get_string('api-key'),
         streaming: settings.get_boolean('stream'),
         timeoutSeconds: settings.get_int('request-timeout'),
+        localCache: settings.get_boolean('local-cache'),
+    };
+}
+
+/** LED feedback settings (`led-vibe-engine` local REST API). */
+export function readLedConfig(settings) {
+    return {
+        enabled: settings.get_boolean('led-enabled'),
+        endpoint: settings.get_string('led-endpoint'),
     };
 }
 

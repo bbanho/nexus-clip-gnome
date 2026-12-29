@@ -3,7 +3,11 @@ import GLib from 'gi://GLib';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import { readApiConfig, readUiConfig } from './config.js';
+import { readApiConfig, readLedConfig, readUiConfig } from './config.js';
+import { createModuleRegistry } from './module-api.js';
+import { scopedPromptKey } from './gateway-core.js';
+import { createLedModule } from './led-core.js';
+import { sendLedPing } from './led-client.js';
 import {
     createLivePanel,
     createStatusChip,
@@ -134,6 +138,19 @@ export function createActions({ settings }) {
     const chord = createChordDetector({ windowMs: 320 });
     let combinePicker = null;
 
+    // Internal modular registry: feedback/transport/future modules (e.g. RPN)
+    // subscribe to lifecycle events without coupling to `actions.js`.
+    const modules = createModuleRegistry({
+        onModuleError: ({ id, phase, error }) =>
+            logError(error, `nexus-clip: module(${id}:${phase})`),
+    });
+    modules.register(
+        createLedModule({
+            sendPing: sendLedPing,
+            readConfig: () => readLedConfig(settings),
+        })
+    );
+
     // The FIFO is a first-class, always-visible object: the badge appears as
     // soon as work is queued and updates after every state change, so a
     // backlog of 15 steps is felt instead of discovered by accident.
@@ -176,6 +193,7 @@ export function createActions({ settings }) {
             createStatusChip({ text: message, seconds: ui.statusSeconds });
         if (shouldNotify(ui.notifyLevel, kind))
             Main.notify('Nexus Clip', message);
+        modules.emit('status:report', { kind, message });
     }
 
     function success(label, detail = '') {
@@ -313,16 +331,41 @@ export function createActions({ settings }) {
         syncQueueBadge();
     }
 
-    /** A cache hit reuses the output of the same (input, prompt) pair. */
+    /**
+     * Run inference through nexus-gateway. Local in-memory caching is opt-in
+     * (`local-cache`, default false) so requests go directly to nexus-gateway's
+     * universal L2 ResponseCache; when enabled, cache keys include endpoint+model.
+     */
     async function inferCached({ prompt, input, label }) {
-        const hit = sessionCache.get(input, prompt);
-        if (hit)
-            return { output: hit.output, cached: true };
-        const result = await infer({ prompt, input, label });
-        const output = String(result ?? '').trim();
-        if (output)
-            sessionCache.put(input, prompt, output, { label });
-        return { output, cached: false };
+        const cfg = readApiConfig(settings);
+        const scopedKey = scopedPromptKey({
+            endpoint: cfg.endpoint,
+            model: cfg.model,
+            prompt,
+        });
+        if (cfg.localCache) {
+            const hit = sessionCache.get(input, scopedKey);
+            if (hit) {
+                modules.emit('inference:ok', { label, cached: true, model: cfg.model });
+                return { output: hit.output, cached: true };
+            }
+        }
+        modules.emit('inference:start', { label, model: cfg.model });
+        try {
+            const result = await infer({ prompt, input, label });
+            const output = String(result ?? '').trim();
+            if (cfg.localCache && output)
+                sessionCache.put(input, scopedKey, output, { label });
+            modules.emit('inference:ok', { label, cached: false, model: cfg.model });
+            return { output, cached: false };
+        } catch (error) {
+            modules.emit('inference:error', {
+                label,
+                model: cfg.model,
+                error: friendlyError(error),
+            });
+            throw error;
+        }
     }
 
     async function doPushProcess(shortcut) {
@@ -1108,6 +1151,7 @@ export function createActions({ settings }) {
             queueBadge.close();
             queueBadge = null;
         }
+        modules.destroyAll();
         closeAllOverlays();
     }
 
@@ -1118,6 +1162,7 @@ export function createActions({ settings }) {
         runShortcut,
         openCommandBar,
         refreshQueueBadge: syncQueueBadge,
+        modules,
         destroy,
     };
 }

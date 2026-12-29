@@ -23,3 +23,6 @@ files:
   - extension/lib/tape-core.js
   - extension/lib/rpn-ops.js
   - extension/lib/chord.js
+  - extension/lib/module-api.js
+  - extension/lib/gateway-core.js
+  - extension/lib/led-core.js
