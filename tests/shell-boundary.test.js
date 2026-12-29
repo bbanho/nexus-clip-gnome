@@ -69,6 +69,38 @@ test('shell-process modules do not import GTK, Adw, or Node builtins', () => {
     }
 });
 
+test('execute dispatches the audited, mirror, status and provenance modes', () => {
+    const body = functionBody(read('extension/lib/actions.js'), 'execute');
+    for (const mode of ['audit-import', 'mirror-import', 'status', 'provenance'])
+        assert.match(body, new RegExp(`case ['"]${mode}['"]`), `missing dispatch for ${mode}`);
+});
+
+test('audited import goes through the single-magic-number gate', () => {
+    const source = read('extension/lib/actions.js');
+    assert.match(source, /auditText\s*\(/);
+    const body = functionBody(source, 'doAuditImport');
+    assert.match(body, /auditText\s*\(/);
+    assert.doesNotMatch(body, /writeClipboard\s*\(/);
+});
+
+test('mirror import is the only new explicit system-clipboard export', () => {
+    const source = read('extension/lib/actions.js');
+    assert.match(functionBody(source, 'doMirrorImport'), /writeClipboard\s*\(/);
+});
+
+test('provenance never emits free text to the KV/harness boundary', () => {
+    const body = functionBody(read('extension/lib/actions.js'), 'doProvenance');
+    assert.match(body, /kvProjection\s*\(/);
+    assert.doesNotMatch(body, /nexus_address|nexus_signal|writeClipboard/);
+});
+
+test('provenance binds the origin prompt and records the local origin item', () => {
+    const body = functionBody(read('extension/lib/actions.js'), 'doProvenance');
+    assert.match(body, /top\.prompt/);
+    assert.match(body, /top\.parentId/);
+    assert.match(body, /origin:/);
+});
+
 test('prefs is the only GTK/Adw consumer', () => {
     const prefs = read('extension/prefs.js');
     assert.match(prefs, /gi:\/\/Gtk/);
@@ -89,6 +121,14 @@ test('inference paths never write the system clipboard', () => {
         'doRunNext',
         'doDrain',
         'doPop',
+        'doImport',
+        'doAuditImport',
+        'doStatus',
+        'doProvenance',
+        'doTapeCollect',
+        'doTapeCombine',
+        'doTapeFlip',
+        'doTapeUnfold',
     ]) {
         assert.doesNotMatch(
             functionBody(source, name),
@@ -98,19 +138,45 @@ test('inference paths never write the system clipboard', () => {
     }
 });
 
-test('copy-top is the only action-level clipboard export', () => {
+test('only explicit copy-top, mirror-import, tape-deposit and tape-tuple export to the system clipboard', () => {
     const source = read('extension/lib/actions.js');
     assert.match(functionBody(source, 'doCopyTop'), /writeClipboard\s*\(/);
+    assert.match(functionBody(source, 'doMirrorImport'), /writeClipboard\s*\(/);
+    assert.match(functionBody(source, 'doTapeDeposit'), /writeClipboard\s*\(/);
+    assert.match(functionBody(source, 'doTapeTuple'), /writeClipboard\s*\(/);
 
-    // One definition + one call site in doCopyTop.
-    assert.equal((source.match(/writeClipboard\s*\(/g) ?? []).length, 2);
+    // One definition + one call site in each explicit export action.
+    assert.equal((source.match(/writeClipboard\s*\(/g) ?? []).length, 5);
 });
 
-test('only the HUD viewer exports an item; the live panel does not', () => {
+test('only the HUD viewer exports an item; the live panel, status chip, and combine picker do not', () => {
     const hud = read('extension/lib/hud.js');
     assert.match(
         functionBody(hud, 'showStackView'),
         /St\.Clipboard[\s\S]*\.set_text\s*\(/
     );
     assert.doesNotMatch(functionBody(hud, 'createLivePanel'), /St\.Clipboard/);
+    assert.doesNotMatch(functionBody(hud, 'createStatusChip'), /St\.Clipboard/);
+    assert.doesNotMatch(functionBody(hud, 'showCombinePicker'), /St\.Clipboard/);
+});
+
+test('St.BoxLayout uses `orientation`, never the property removed in GNOME 51', () => {
+    for (const file of SHELL_MODULES) {
+        assert.doesNotMatch(read(file), /\bvertical\s*:/, `${file} uses removed St property "vertical"`);
+        assert.doesNotMatch(
+            read(file),
+            /new\s+St\.BoxLayout\s*\(\s*\{[\s\S]*?\bspacing\s*:\s*\d+\s*[,\}]/,
+            `${file} passes "spacing" to St.BoxLayout (removed in GNOME 51; use CSS spacing)`
+        );
+    }
+});
+
+test('St.Label uses clutter_text.line_wrap, never direct property', () => {
+    for (const file of SHELL_MODULES) {
+        assert.doesNotMatch(
+            read(file),
+            /(?<!clutter_text)\.line_wrap\b/,
+            `${file} sets line_wrap directly on St actor instead of clutter_text`
+        );
+    }
 });

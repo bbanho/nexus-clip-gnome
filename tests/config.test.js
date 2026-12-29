@@ -4,6 +4,10 @@ import assert from 'node:assert/strict';
 import {
     loadShortcuts,
     readApiConfig,
+    readCommandAccel,
+    readLedConfig,
+    readUiConfig,
+    saveCommandAccel,
     shortcutsSignature,
 } from '../extension/lib/config.js';
 
@@ -77,13 +81,14 @@ test('shortcutsSignature changes when a key changes', () => {
     assert.notEqual(shortcutsSignature(a), shortcutsSignature(b));
 });
 
-test('readApiConfig reads endpoint/model/key/stream/timeout', () => {
+test('readApiConfig reads endpoint/model/key/stream/timeout/localCache', () => {
     const settings = fakeSettings({
         'api-endpoint': 'http://localhost:8010/v1/chat/completions',
         'model-name': 'gemini-2.5-flash',
         'api-key': 'random',
         stream: true,
         'request-timeout': 42,
+        'local-cache': false,
     });
     assert.deepEqual(readApiConfig(settings), {
         endpoint: 'http://localhost:8010/v1/chat/completions',
@@ -91,5 +96,45 @@ test('readApiConfig reads endpoint/model/key/stream/timeout', () => {
         apiKey: 'random',
         streaming: true,
         timeoutSeconds: 42,
+        localCache: false,
     });
+});
+
+test('readLedConfig reads enabled and endpoint', () => {
+    const settings = fakeSettings({
+        'led-enabled': true,
+        'led-endpoint': 'http://127.0.0.1:8080/api/v1/ping',
+    });
+    assert.deepEqual(readLedConfig(settings), {
+        enabled: true,
+        endpoint: 'http://127.0.0.1:8080/api/v1/ping',
+    });
+});
+
+test('readUiConfig reads the feedback policy and history limit', () => {
+    const settings = fakeSettings({
+        'notify-level': 'all',
+        'status-chip': true,
+        'status-seconds': 6,
+        'history-limit': 50,
+        'queue-badge': false,
+        'queue-auto': false,
+    });
+    assert.deepEqual(readUiConfig(settings), {
+        notifyLevel: 'all',
+        statusChip: true,
+        statusSeconds: 6,
+        historyLimit: 50,
+        queueBadge: false,
+        queueAuto: false,
+    });
+});
+
+test('command leader is normalized on read and on write', () => {
+    const settings = fakeSettings({ 'command-accel': '' });
+    assert.equal(readCommandAccel(settings), '<Super>semicolon');
+
+    saveCommandAccel(settings, 'v');
+    assert.equal(settings.data['command-accel'], '<Super>semicolon');
+    assert.equal(readCommandAccel(settings), '<Super>semicolon');
 });

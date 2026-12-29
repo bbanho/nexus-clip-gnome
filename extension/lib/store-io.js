@@ -7,6 +7,13 @@ import {
     normalizeLoaded,
     serializeState,
 } from './store-core.js';
+import {
+    emptyTape,
+    migrateStackToTape,
+    normalizeLoadedTape,
+    serializeTape,
+} from './tape-core.js';
+import { DEFAULT_HISTORY_LIMIT, parseHistory } from './history-core.js';
 
 export function createStoreIo(adapter) {
     const {
@@ -54,6 +61,40 @@ export function createStoreIo(adapter) {
         return saveJson('fifo.json', dir, state);
     }
 
+    function loadTape(dir) {
+        let raw;
+        try {
+            raw = readText(join(resolveDir(dir), 'tape.json'));
+        } catch (_e) {
+            const stack = loadStack(dir);
+            if (stack.items.length > 0)
+                return migrateStackToTape(stack);
+            return emptyTape();
+        }
+        try {
+            return normalizeLoadedTape(JSON.parse(raw));
+        } catch (_e) {
+            return emptyTape();
+        }
+    }
+
+    function saveTape(dir, tape) {
+        const baseDir = resolveDir(dir);
+        mkdirp(baseDir);
+        const serialized = serializeTape(tape);
+        writeText(join(baseDir, 'tape.json'), JSON.stringify(serialized, null, 2));
+        return serialized;
+    }
+
+    function loadHistory(dir, { limit = DEFAULT_HISTORY_LIMIT } = {}) {
+        try {
+            const raw = readText(join(resolveDir(dir), 'history.jsonl'));
+            return parseHistory(raw, { limit });
+        } catch (_e) {
+            return [];
+        }
+    }
+
     function appendHistory(dir, node) {
         const baseDir = resolveDir(dir);
         mkdirp(baseDir);
@@ -74,6 +115,9 @@ export function createStoreIo(adapter) {
         saveStack,
         loadFifo,
         saveFifo,
+        loadTape,
+        saveTape,
+        loadHistory,
         appendHistory,
         clearHistory,
     };
