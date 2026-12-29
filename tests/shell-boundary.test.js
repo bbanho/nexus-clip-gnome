@@ -163,6 +163,11 @@ test('only the HUD viewer exports an item; the live panel, status chip, and comb
 test('St.BoxLayout uses `orientation`, never the property removed in GNOME 51', () => {
     for (const file of SHELL_MODULES) {
         assert.doesNotMatch(read(file), /\bvertical\s*:/, `${file} uses removed St property "vertical"`);
+        assert.doesNotMatch(
+            read(file),
+            /new\s+St\.BoxLayout\s*\(\s*\{[\s\S]*?\bspacing\s*:\s*\d+\s*[,\}]/,
+            `${file} passes "spacing" to St.BoxLayout (removed in GNOME 51; use CSS spacing)`
+        );
     }
 });
 

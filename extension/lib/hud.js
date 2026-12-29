@@ -181,13 +181,14 @@ export function showStackView({
     });
     overlay.set_position(monitor.x, monitor.y);
     overlay.set_size(monitor.width, monitor.height);
-    Main.uiGroup.add_child(overlay);
-    openOverlays.add(overlay);
 
     const width = Math.min(860, Math.max(460, Math.floor(monitor.width * 0.66)));
     const height = Math.min(620, Math.max(360, Math.floor(monitor.height * 0.66)));
 
-    const panel = new St.BoxLayout({ orientation: Clutter.Orientation.VERTICAL, spacing: 10, style: PANEL_STYLE });
+    const panel = new St.BoxLayout({
+        orientation: Clutter.Orientation.VERTICAL,
+        style: `${PANEL_STYLE} spacing: 10px;`,
+    });
     panel.set_size(width, height);
     const centered = new St.Bin({
         x_align: Clutter.ActorAlign.CENTER,
@@ -197,7 +198,10 @@ export function showStackView({
     overlay.add_child(centered);
 
     // Header: title + last operation status.
-    const header = new St.BoxLayout({ orientation: Clutter.Orientation.HORIZONTAL, spacing: 12 });
+    const header = new St.BoxLayout({
+        orientation: Clutter.Orientation.HORIZONTAL,
+        style: 'spacing: 12px;',
+    });
     const title = new St.Label({
         text: 'Nexus Clip',
         style: 'color: #e8e8f4; font-size: 15px; font-weight: bold;',
@@ -213,7 +217,10 @@ export function showStackView({
     panel.add_child(header);
 
     // Tab bar.
-    const tabBar = new St.BoxLayout({ orientation: Clutter.Orientation.HORIZONTAL, spacing: 6 });
+    const tabBar = new St.BoxLayout({
+        orientation: Clutter.Orientation.HORIZONTAL,
+        style: 'spacing: 6px;',
+    });
     panel.add_child(tabBar);
     const tabButtons = new Map();
     for (const t of TABS) {
@@ -255,14 +262,23 @@ export function showStackView({
         y_expand: true,
     });
     panel.add_child(scroll);
-    const list = new St.BoxLayout({ orientation: Clutter.Orientation.VERTICAL, spacing: 4 });
+    const list = new St.BoxLayout({
+        orientation: Clutter.Orientation.VERTICAL,
+        style: 'spacing: 4px;',
+    });
     scroll.set_child(list);
 
     // Footer: hint + contextual actions.
-    const footer = new St.BoxLayout({ orientation: Clutter.Orientation.HORIZONTAL, spacing: 8 });
+    const footer = new St.BoxLayout({
+        orientation: Clutter.Orientation.HORIZONTAL,
+        style: 'spacing: 8px;',
+    });
     const hint = new St.Label({ text: '', style: DIM_STYLE, x_expand: true });
     footer.add_child(hint);
-    const actions = new St.BoxLayout({ orientation: Clutter.Orientation.HORIZONTAL, spacing: 6 });
+    const actions = new St.BoxLayout({
+        orientation: Clutter.Orientation.HORIZONTAL,
+        style: 'spacing: 6px;',
+    });
     footer.add_child(actions);
     panel.add_child(footer);
 
@@ -379,9 +395,8 @@ export function showStackView({
         built.forEach((row, index) => {
             const actor = new St.BoxLayout({
                 orientation: Clutter.Orientation.VERTICAL,
-                spacing: 2,
                 reactive: true,
-                style: ROW_STYLE,
+                style: `${ROW_STYLE} spacing: 2px;`,
             });
             const head = new St.Label({ text: row.head, style: HEAD_STYLE, x_expand: true });
             const body = new St.Label({
@@ -586,6 +601,10 @@ export function showStackView({
         return Clutter.EVENT_PROPAGATE;
     });
 
+    // Attach to the stage only after the overlay is fully built: a construction
+    // error must not leave a dimmed full-screen actor that nothing can close.
+    Main.uiGroup.add_child(overlay);
+    openOverlays.add(overlay);
     rebuild();
     global.stage.set_key_focus(overlay);
     return { close: () => closeOverlay(overlay) };
@@ -606,8 +625,8 @@ export function createLivePanel({ title = 'Nexus Clip' } = {}) {
         orientation: Clutter.Orientation.VERTICAL,
         reactive: false,
         can_focus: false,
-        spacing: 6,
         style:
+            'spacing: 6px; ' +
             'background-color: rgba(20, 20, 32, 0.96); border: 1px solid #3a3a52; ' +
             'border-radius: 10px; padding: 12px;',
     });
@@ -759,14 +778,12 @@ export function showCommandBar({
     });
     overlay.set_position(monitor.x, monitor.y);
     overlay.set_size(monitor.width, monitor.height);
-    Main.uiGroup.add_child(overlay);
-    openOverlays.add(overlay);
 
     const width = Math.min(600, Math.max(360, Math.floor(monitor.width * 0.5)));
     const panel = new St.BoxLayout({
         orientation: Clutter.Orientation.VERTICAL,
-        spacing: 8,
         style:
+            'spacing: 8px; ' +
             'background-color: #191926; border: 1px solid #a06bd8; ' +
             'border-radius: 14px; padding: 18px;',
     });
@@ -804,11 +821,17 @@ export function showCommandBar({
         y_expand: true,
     });
     panel.add_child(scroll);
-    const list = new St.BoxLayout({ orientation: Clutter.Orientation.VERTICAL, spacing: 3 });
+    const list = new St.BoxLayout({
+        orientation: Clutter.Orientation.VERTICAL,
+        style: 'spacing: 3px;',
+    });
     scroll.set_child(list);
 
     function addRow(key, text, dim = false) {
-        const row = new St.BoxLayout({ orientation: Clutter.Orientation.HORIZONTAL, spacing: 10 });
+        const row = new St.BoxLayout({
+            orientation: Clutter.Orientation.HORIZONTAL,
+            style: 'spacing: 10px;',
+        });
         row.add_child(new St.Label({
             text: key.toUpperCase(),
             style:
@@ -867,6 +890,10 @@ export function showCommandBar({
         return Clutter.EVENT_STOP;
     });
 
+    // Attach to the stage only after the overlay is fully built: a construction
+    // error must not leave a dimmed full-screen actor that nothing can close.
+    Main.uiGroup.add_child(overlay);
+    openOverlays.add(overlay);
     global.stage.set_key_focus(overlay);
     commandBar = { close };
     return commandBar;
