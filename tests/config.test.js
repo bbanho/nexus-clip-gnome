@@ -5,6 +5,7 @@ import {
     loadShortcuts,
     readApiConfig,
     readCommandAccel,
+    readLedConfig,
     readUiConfig,
     saveCommandAccel,
     shortcutsSignature,
@@ -80,13 +81,14 @@ test('shortcutsSignature changes when a key changes', () => {
     assert.notEqual(shortcutsSignature(a), shortcutsSignature(b));
 });
 
-test('readApiConfig reads endpoint/model/key/stream/timeout', () => {
+test('readApiConfig reads endpoint/model/key/stream/timeout/localCache', () => {
     const settings = fakeSettings({
         'api-endpoint': 'http://localhost:8010/v1/chat/completions',
         'model-name': 'gemini-2.5-flash',
         'api-key': 'random',
         stream: true,
         'request-timeout': 42,
+        'local-cache': false,
     });
     assert.deepEqual(readApiConfig(settings), {
         endpoint: 'http://localhost:8010/v1/chat/completions',
@@ -94,6 +96,18 @@ test('readApiConfig reads endpoint/model/key/stream/timeout', () => {
         apiKey: 'random',
         streaming: true,
         timeoutSeconds: 42,
+        localCache: false,
+    });
+});
+
+test('readLedConfig reads enabled and endpoint', () => {
+    const settings = fakeSettings({
+        'led-enabled': true,
+        'led-endpoint': 'http://127.0.0.1:8080/api/v1/ping',
+    });
+    assert.deepEqual(readLedConfig(settings), {
+        enabled: true,
+        endpoint: 'http://127.0.0.1:8080/api/v1/ping',
     });
 });
 
