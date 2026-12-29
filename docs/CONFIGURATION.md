@@ -15,6 +15,10 @@ intended for scripting and troubleshooting.
 | API key | `api-key` | `random` | Sent as a bearer token. Use the value required by your endpoint. |
 | Request timeout | `request-timeout` | `90` seconds | HTTP request timeout. |
 | Stream responses | `stream` | `false` | Use Server-Sent Events for incremental output. |
+| Local session cache | `local-cache` | `false` | Opt-in in-memory cache in GNOME Shell. Keep `false` to delegate L2 caching to `nexus-gateway` (ADR-0017). |
+
+Preferences also includes a **Gateway (saúde e catálogo)** row with a **Testar** button
+that probes `GET /health` and loads live model IDs from `GET /v1/models` into a picker.
 
 The endpoint and model defaults are examples for a local Nexus Gateway setup; they are
 not a hosted service guarantee. Change them to match your provider. Credentials are stored
@@ -114,6 +118,8 @@ empty string means first-run/upgrade migration may run.
 | History limit | `history-limit` | `200` | Maximum history entries loaded into the visual history. |
 | Queue badge | `queue-badge` | `true` | Persistent top-of-screen badge showing FIFO depth and the next step while work is pending. |
 | Queue by nature | `queue-auto` | `true` | Serialize inference actions through an in-process FIFO instead of refusing them with "Ocupado". Opt out to restore the old busy guard. |
+| LED feedback | `led-enabled` | `true` | Send non-blocking pings to `led-vibe-engine` (green on inference success, cyan on cache hit, red on error). |
+| LED endpoint | `led-endpoint` | `http://127.0.0.1:8080/api/v1/ping` | Local REST endpoint for `led-vibe-engine` pings. |
 
 ### Queue by nature and the session cache
 
@@ -127,7 +133,9 @@ FIFO prompt (enqueued with `Q` or `1`–`5`) and consume it on success. With an
 empty FIFO, `C` still collects into the stack and `V` asks for a prompt. Set a
 prompt in Preferences if a shortcut should always run a fixed one.
 
-A session cache keeps `(fingerprint(input, prompt), output)` for repeated work:
+When `local-cache=true` (opt-in; `false` by default since ADR-0017 so requests
+use `nexus-gateway`'s universal L2 cache), a session cache keeps
+`(fingerprint(input, endpoint, model, prompt), output)` for repeated work:
 a hit avoids the network call and is marked `cache` in the status chip and
 history. It lives only in the shell process and dies on restart — no raw input
 or prompt is stored in it, and no desktop clipboard write occurs on inference.

@@ -6,6 +6,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **Internal modular API** (`lib/module-api.js`, ADR-0017): uniform module registry
+  (`register`, `emit`, `invoke`, `destroyAll`) with isolated error handling so feedback,
+  transport, and future RPN/tape modules plug in without bloating `actions.js`.
+- **Gateway health & model discovery** (`lib/gateway-core.js`, `lib/v1client.js`,
+  `prefs.js`): shared keep-alive `Soup.Session`, `X-Nexus-Client: nexus-clip` header,
+  `GET /health` + `GET /v1/models` probe with model picker in Preferences, and `local-cache`
+  GSettings key (default `false` to delegate L2 caching to `nexus-gateway`).
+- **LED feedback module** (`lib/led-core.js`, `lib/led-client.js`): non-blocking pings to
+  `led-vibe-engine` (`green` on inference ok, `cyan` on cache hit, `red` on error) controlled
+  by `led-enabled` and `led-endpoint`.
 - **Super command bar** (`lib/command-keys.js`, `hud.js`, `extension.js`): a single
   `Super+;` leader opens a keyboard-only St panel; `C/V/X/Q/N/D/Z/H` run actions and `1`–`5`
   enqueue prompt templates. Plain `Super+letter` stays natural in GNOME. New keys

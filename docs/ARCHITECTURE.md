@@ -49,8 +49,12 @@ extension/
     ├── notify-policy.js       # PURE: notification policy (errors/all/silent) + status format
     ├── command-keys.js        # PURE: Super command palette, badge/header formatting
     ├── hud.js                 # St/Clutter visual history + command bar + queue badge + chip
-    ├── v1client.js            # HTTP: chat() (non-stream) and stream() (SSE)
+    ├── v1client.js            # HTTP: shared Soup.Session, chat(), stream(), /health & /v1/models probes
     ├── v1core.js              # PURE: buildMessages / buildPayload / parseCompletion
+    ├── gateway-core.js        # PURE: gateway base URL, /health & /v1/models parsers, scoped cache keys
+    ├── module-api.js          # PURE: internal module registry (lifecycle, events, isolated errors)
+    ├── led-core.js            # PURE: LED event-to-color policy & module-api adapter
+    ├── led-client.js          # HTTP (GJS Soup): fire-and-forget ping to led-vibe-engine (2s timeout)
     ├── sse.js                 # PURE: createSseParser + createUtf8Decoder
     ├── store-core.js          # PURE: LIFO/FIFO semantics, node shape, removeNode, schemaVersion
     ├── store-io.js            # serialization over an injected file adapter (+ loadTape/loadHistory)
@@ -83,7 +87,9 @@ tests/
 ├── schema.test.js
 ├── v1core.test.js
 ├── sse.test.js
+├── module-gateway-led.test.js
 ├── gjs-store-smoke.mjs
+├── gjs-modules-smoke.mjs
 └── gjs-client-smoke.mjs
 ```
 
@@ -105,9 +111,13 @@ tests/
 | `store-io.js` | JSON/JSONL serialization over injected primitives (+ `loadHistory`) | ✅ via adapters |
 | `store-node.js` (in `tests/helpers/`) | Node filesystem adapter | ✅ |
 | `v1core.js` | Payload/message building + completion parsing | ✅ pure |
+| `gateway-core.js` | Gateway `/health` & `/v1/models` URL/response parsing, scoped cache keys | ✅ pure |
+| `module-api.js` | Internal module registry (lifecycle, event dispatch, error isolation) | ✅ pure |
+| `led-core.js` | LED event-to-color policy + `module-api.js` feedback module | ✅ pure |
 | `sse.js` | SSE framing + incremental UTF-8 decoding | ✅ pure |
 | `store.js` | Gio persistence adapter | ⚠️ GJS smoke |
-| `v1client.js` | Network I/O (libsoup3), cancellable + timeout | ⚠️ GJS smoke |
+| `v1client.js` | Network I/O (shared libsoup3 session, `X-Nexus-Client`, `/health`, `/v1/models`) | ⚠️ GJS smoke |
+| `led-client.js` | Fire-and-forget libsoup3 ping client for `led-vibe-engine` (2 s timeout) | ⚠️ GJS smoke |
 | `hud.js` | St/Clutter visual history, command bar, queue badge, streaming panel, status chip | ⚠️ shell UI |
 | `actions.js` | Orchestration (`St.Clipboard`, feedback policy, busy guard) | ⚠️ shell only |
 | `prefs.js` | Preferences UI (GTK/Adw in a separate process) | ⚠️ manual |

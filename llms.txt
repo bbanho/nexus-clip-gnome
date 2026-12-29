@@ -11,8 +11,12 @@
 - extension/lib/history-core.js — PURE: parse/filter the append-only history.jsonl (newest-first, sanitized)
 - extension/lib/notify-policy.js — PURE: notification policy (errors/all/silent) + status formatting
 - extension/lib/command-keys.js — PURE: Super command palette map + queue badge/header formatting
-- extension/lib/v1client.js — HTTP client: chat() (non-stream) + stream() (SSE), cancellable/timeout
+- extension/lib/v1client.js — HTTP client: shared Soup.Session, chat(), stream(), /health & /v1/models probes, X-Nexus-Client
 - extension/lib/v1core.js — PURE: buildMessages/buildPayload/parseCompletion
+- extension/lib/gateway-core.js — PURE: gateway base URL, /health & /v1/models parsers, scoped cache keys
+- extension/lib/module-api.js — PURE: internal module registry (lifecycle, events, isolated errors)
+- extension/lib/led-core.js — PURE: LED event-to-color policy & module-api adapter
+- extension/lib/led-client.js — HTTP (GJS Soup): fire-and-forget ping to led-vibe-engine (2s timeout)
 - extension/lib/sse.js — PURE: SSE parser + incremental UTF-8 decoder
 - extension/lib/store-core.js — PURE: LIFO/FIFO semantics, node shape, schemaVersion
 - extension/lib/store-io.js — shared serialization over an injected file adapter
@@ -26,7 +30,7 @@
 - docs/DEVELOPMENT.md — build/install/test/smoke workflow
 - docs/CRITICAL_POINTS.md — invariants (freeze, clipboard boundary, state) mapped to tests
 - docs/TROUBLESHOOTING.md — failure modes (including the old Super+X freeze)
-- docs/adr/ — decision log (0001..0012)
+- docs/adr/ — decision log (0001..0017)
 - tests/ — node --test (logic + shell/schema contracts) + GJS store/client smoke scripts
 - .githooks/ — pre-commit/pre-push run `make check` (enable with `make hooks`)
 - .github/workflows/ci.yml — `make check` on pull requests and master
